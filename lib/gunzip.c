@@ -270,6 +270,12 @@ int gzwrite(unsigned char *src, size_t len, struct blk_desc *dev,
 			if (!numfilled) {
 				blocks_written = blk_dwrite(dev, outblock,
 						    writeblocks, writebuf);
+				if (blocks_written != writeblocks) {
+					printf("%s: write error at block 0x" LBAF "\n",
+					       __func__, outblock);
+					r = -1;
+					goto out;
+				}
 				outblock += blocks_written;
 			}
 			if (ctrlc()) {
@@ -285,6 +291,12 @@ int gzwrite(unsigned char *src, size_t len, struct blk_desc *dev,
 	if (numfilled) {
 		blocks_written = blk_dwrite(dev, outblock,
 				    writeblocks, writebuf);
+		if (blocks_written != writeblocks) {
+			printf("%s: write error at block 0x" LBAF "\n",
+			       __func__, outblock);
+			r = -1;
+			goto out;
+		}
 		outblock += blocks_written;
 	}
 
