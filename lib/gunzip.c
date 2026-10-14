@@ -274,6 +274,7 @@ int gzwrite(unsigned char *src, size_t len, struct blk_desc *dev,
 			}
 			if (ctrlc()) {
 				puts("abort\n");
+				r = -1;
 				goto out;
 			}
 			schedule();
