@@ -324,18 +324,20 @@ static int fat_dir_preload(struct fsdata *mydata, struct fat_dirinfo *fdi)
 		/* Read from (root or sub-) directory located in data region */
 		count = mydata->clust_size - fdi->cluster_offset;
 		if (!count) {
-			int cluster;
+			__u32 cluster;
 
 			/* Get next cluster */
 			cluster = get_fatent(mydata, fdi->dir_cluster);
 			if (cluster >= mydata->eof)
 				return 0;
-			if ((cluster < 2) || (cluster >= mydata->max_cluster))
-				return -1;
 			fdi->dir_cluster = cluster;
 			fdi->cluster_offset = 0;
 			count = mydata->clust_size;
 		}
+		/* From a dir entry, the boot sector or the FAT */
+		if ((fdi->dir_cluster < 2)
+		    || (fdi->dir_cluster >= mydata->max_cluster))
+			return -1;
 		sector = clust2sect(mydata, fdi->dir_cluster);
 	} else {
 		/* Read from fixed size root directory */
