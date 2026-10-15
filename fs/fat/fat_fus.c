@@ -574,7 +574,7 @@ static int fat_read_at(struct wc_dirinfo *wdi, struct wc_fileinfo *wfi,
 
 			/* Return on unexpected EOF or invalid cluster */
 			if ((cluster < 2) || (cluster >= mydata->max_cluster))
-				goto out;
+				return -EIO;
 		} while (cluster == tmp + 1);
 
 		debug("Next chunk: 0x%lx bytes at sector 0x%x\n",
@@ -614,7 +614,7 @@ static int fat_read_at(struct wc_dirinfo *wdi, struct wc_fileinfo *wfi,
 			debug("Skip 0x%llx bytes and read 0x%lx bytes at"
 			      " sector 0x%x\n", skip, bytes_to_copy, sector);
 			if (disk_read(sector, 1, mydata->dirbuf) != 1)
-				goto out;
+				return -EIO;
 			memcpy(buffer, mydata->dirbuf + skip, bytes_to_copy);
 			total_bytes_loaded += bytes_to_copy;
 			buffer += bytes_to_copy;
@@ -641,7 +641,7 @@ static int fat_read_at(struct wc_dirinfo *wdi, struct wc_fileinfo *wfi,
 				}
 				for (i = 0; i < sector_count; i++) {
 					if (disk_read(sector, 1, temp) != 1)
-						goto out;
+						return -EIO;
 					sector++;
 					memcpy(buffer, temp, sect_size);
 					buffer += sect_size;
@@ -650,17 +650,16 @@ static int fat_read_at(struct wc_dirinfo *wdi, struct wc_fileinfo *wfi,
 				}
 			} else {
 				unsigned long bytes_loaded;
-				__u32 read;
 
 				/* Read sectors in one go */
-				read = disk_read(sector, sector_count, buffer);
+				if (disk_read(sector, sector_count, buffer)
+				    != sector_count)
+					return -EIO;
 				sector += sector_count;
-				bytes_loaded = read * sect_size;
+				bytes_loaded = sector_count * sect_size;
 				buffer += bytes_loaded;
 				bytes_next_chunk -= bytes_loaded;
 				total_bytes_loaded += bytes_loaded;
-				if (read != sector_count)
-					goto out;
 			}
 		}
 
@@ -670,7 +669,7 @@ static int fat_read_at(struct wc_dirinfo *wdi, struct wc_fileinfo *wfi,
 			      " from sector 0x%x\n", bytes_next_chunk,
 			      sect_size - bytes_next_chunk, sector);
 			if (disk_read(sector, 1, mydata->dirbuf) != 1)
-				goto out;
+				return -EIO;
 			memcpy(buffer, mydata->dirbuf, bytes_next_chunk);
 			total_bytes_loaded += bytes_next_chunk;
 			buffer += bytes_next_chunk;
