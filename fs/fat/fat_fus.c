@@ -408,12 +408,14 @@ static int fat_get_fileinfo(struct wc_dirinfo *wdi, struct wc_fileinfo *wfi)
 	__u8 *ds;			/* Directory entry as byte array */
 	char *namepart;
 	int i;
+	int n;
 	unsigned int c;
 	__u8 alias_checksum = 0;
 	__u8 id;
 #endif
 
 	wfi->file_name[0] = '\0';
+	wfi->file_name[WC_NAME_MAX - 1] = '\0';
 	if (fdi->wdi.flags & WC_FLAGS_REWIND) {
 		fdi->wdi.flags &= ~WC_FLAGS_REWIND;
 		fdi->preload_offset = 0;
@@ -478,6 +480,8 @@ static int fat_get_fileinfo(struct wc_dirinfo *wdi, struct wc_fileinfo *wfi)
 			ds = (__u8 *)dslot;
 			namepart = &wfi->file_name[id*13];
 
+			/* The last slot has room for 8 chars only, keep the NUL */
+			n = min(13, WC_NAME_MAX - 1 - id * 13);
 			i = 0;
 			do {
 				int idx = slot_index_table[i];
@@ -486,7 +490,7 @@ static int fat_get_fileinfo(struct wc_dirinfo *wdi, struct wc_fileinfo *wfi)
 				if (c && !IS_FAT_CHAR(c))
 					c = '_';
 				namepart[i] = (char)c;
-			} while (c && (++i < 13));
+			} while (c && (++i < n));
 			continue;
 		}
 
