@@ -40,6 +40,10 @@
 #define CONFIG_SYS_FAT_PRELOAD_FAT 3072
 #endif
 
+/* A FAT chunk has at least 3 sectors (one FAT12 entry pattern) */
+#define FAT_BUFFER_SIZE	(CONFIG_SYS_FAT_PRELOAD_FAT > 3 * 4096 ? \
+			 CONFIG_SYS_FAT_PRELOAD_FAT : 3 * 4096)
+
 #define DOS_BOOT_MAGIC_OFFSET	0x1fe
 
 #define TO_FAT_DIRINFO(wdi)	((struct fat_dirinfo *)wdi)
@@ -72,7 +76,7 @@ static struct fsdata myfsdata;
 __u8 dir_buffer[CONFIG_SYS_FAT_PRELOAD_DIR] __aligned(ARCH_DMA_MINALIGN);
 
 /* Buffer to cache FAT table entries */
-__u8 fat_buffer[CONFIG_SYS_FAT_PRELOAD_FAT] __aligned(ARCH_DMA_MINALIGN);
+__u8 fat_buffer[FAT_BUFFER_SIZE] __aligned(ARCH_DMA_MINALIGN);
 
 
 #ifdef CONFIG_SUPPORT_VFAT
@@ -910,6 +914,8 @@ int fat_set_blk_dev(struct blk_desc *dev_desc, struct disk_partition *info)
 	   can address 65525 clusters, FAT32 (despite the name) only uses 28
 	   bit FAT entries and can address 268435445 clusters. */
 	mydata->fatbuf_sectors = CONFIG_SYS_FAT_PRELOAD_FAT/mydata->sect_size;
+	if (mydata->fatbuf_sectors < 3)
+		mydata->fatbuf_sectors = 3;
 	mydata->fatbuf_entries = mydata->sect_size;
 	if (mydata->fatsize == 32) {
 		if (clusters > 268435445)
