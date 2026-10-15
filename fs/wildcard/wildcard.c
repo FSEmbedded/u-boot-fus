@@ -720,8 +720,9 @@ int wildcard_exists(struct wc_fileinfo *wfi, const struct wc_fsops *ops)
 
 	/* Find path and file */
 	wdi = wildcard_find_unique(wfi);
-	if (wdi && (wfi->file_type != WC_TYPE_NONE))
-		return 1;
+	if (!wdi)
+		return 0;
+	wildcard_path_done(wdi);
 
-	return 0;
+	return wfi->file_type != WC_TYPE_NONE;
 }
