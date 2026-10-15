@@ -13,6 +13,7 @@
 #include <fat_fus.h>			/* struct filesystem, ... */
 #include <wildcard.h>
 #include <asm/byteorder.h>
+#include <asm/unaligned.h>
 #include <part.h>
 #include <malloc.h>
 #include <linux/compiler.h>		/* __aligned() */
@@ -276,9 +277,8 @@ static __u32 get_fatent(struct fsdata *mydata, __u32 cluster)
 	fatentry = mydata->fatbuf;
 	switch (mydata->fatsize) {
 	case 32:
-		fatentry += offset * 4;
-		ret = (fatentry[3] << 24) | (fatentry[2] << 16)
-			                  | (fatentry[1] << 8) | fatentry[0];
+		/* The upper 4 bits are reserved */
+		ret = get_unaligned_le32(fatentry + offset * 4) & 0x0FFFFFFF;
 		break;
 	case 16:
 		fatentry += offset * 2;
