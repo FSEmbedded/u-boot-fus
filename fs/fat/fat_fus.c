@@ -59,6 +59,7 @@ struct fat_dirinfo {
 	/* Internal info/state to load directory in chunks and access data */
 	__u32 dir_cluster;		/* Current dir cluster, 0: root dir */
 	__u32 cluster_offset;		/* Offset within cluster or fix dir */
+	__u32 cluster_index;		/* Position of dir_cluster in chain */
 	__u32 preload_offset;		/* Dir entry offset in preload data */
 	__u32 preload_count;		/* Number of preloaded sectors */
 };
@@ -335,6 +336,11 @@ static int fat_dir_preload(struct fsdata *mydata, struct fat_dirinfo *fdi)
 			cluster = get_fatent(mydata, fdi->dir_cluster);
 			if (cluster >= mydata->eof)
 				return 0;
+			/* A directory has at most 65536 entries (2 MiB); this
+			   also ends a cluster chain that loops */
+			if (++fdi->cluster_index * mydata->clust_size
+			    * mydata->sect_size >= 2 * 1024 * 1024)
+				return -1;
 			fdi->dir_cluster = cluster;
 			fdi->cluster_offset = 0;
 			count = mydata->clust_size;
@@ -426,6 +432,7 @@ static int fat_get_fileinfo(struct wc_dirinfo *wdi, struct wc_fileinfo *wfi)
 	if (fdi->wdi.flags & WC_FLAGS_REWIND) {
 		fdi->wdi.flags &= ~WC_FLAGS_REWIND;
 		fdi->preload_offset = 0;
+		fdi->cluster_index = 0;
 
 		/* If we the beginning of the directory is not in the preload
 		   buffer anymore, we have to reload it */
