@@ -402,10 +402,8 @@ static int wildcard_list_dir(struct wc_dirinfo *wdi, struct wc_fileinfo *wfi)
 		}
 	}
 
-	if (ret < 0) {
-		wildcard_path_error(wdi, NULL);
+	if (ret < 0)
 		return -1;
-	}
 
 	putc('\n');
 
@@ -511,7 +509,7 @@ int wildcard_ls(struct wc_fileinfo *wfi, const struct wc_fsops *ops)
 
 	fs_ops = ops;
 
-	for (;;) {
+	do {
 		/* Go down path into subdirectories */
 		do {
 			wdi = wildcard_alloc_dir(wdi, wfi);
@@ -521,8 +519,7 @@ int wildcard_ls(struct wc_fileinfo *wfi, const struct wc_fsops *ops)
 			/* If the remaining pattern is empty, just do a full
 			   listing of this directory */
 			if (wdi->dir_pattern[0] == '\0') {
-				ret = 0;
-				wildcard_list_dir(wdi, wfi);
+				ret = wildcard_list_dir(wdi, wfi);
 				break;
 			}
 
@@ -540,7 +537,7 @@ int wildcard_ls(struct wc_fileinfo *wfi, const struct wc_fsops *ops)
 				if ((ret == 0) || (ret > 1)) {
 					/* Zero matches or more than one
 					   match or no directory */
-					wildcard_list_dir(wdi, wfi);
+					ret = wildcard_list_dir(wdi, wfi);
 					break;
 				}
 			} else {
