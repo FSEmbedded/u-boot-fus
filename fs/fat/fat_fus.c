@@ -20,6 +20,7 @@
 #include <memalign.h>			/* ALLOC_CACHE_ALIGN_BUFFER */
 #include <linux/err.h>			/* IS_ERR() */
 #include <div64.h>
+#include <linux/log2.h>
 
 #define CONFIG_SUPPORT_VFAT
 
@@ -806,6 +807,7 @@ int fat_set_blk_dev(struct blk_desc *dev_desc, struct disk_partition *info)
 {
 	struct boot_sector *bs;
 	__u32 clusters;
+	__u64 data_sect, fat_entries;
 	struct volume_info *vistart;
 	struct fsdata *mydata = &myfsdata;
 	ALLOC_CACHE_ALIGN_BUFFER(unsigned char, buffer, dev_desc->blksz);
@@ -814,16 +816,12 @@ int fat_set_blk_dev(struct blk_desc *dev_desc, struct disk_partition *info)
 	cur_part_info = *info;
 
 	/* Make sure it has a valid FAT header */
-	if (disk_read(0, 1, buffer) != 1) {
-		cur_dev = NULL;
-		return -1;
-	}
+	if (disk_read(0, 1, buffer) != 1)
+		goto fail;
 
 	/* Check if it's actually a DOS volume */
-	if (memcmp(buffer + DOS_BOOT_MAGIC_OFFSET, "\x55\xAA", 2)) {
-		cur_dev = NULL;
-		return -1;
-	}
+	if (memcmp(buffer + DOS_BOOT_MAGIC_OFFSET, "\x55\xAA", 2))
+		goto fail;
 
 	/* Extract the data that we need for accessing the file system */
 	bs = (struct boot_sector *)buffer;
@@ -838,15 +836,23 @@ int fat_set_blk_dev(struct blk_desc *dev_desc, struct disk_partition *info)
 	if (mydata->sect_size != cur_part_info.blksz) {
 		printf("Error: FAT sector size mismatch (fs=%hu, dev=%lu)\n",
 		       mydata->sect_size, cur_part_info.blksz);
-		cur_dev = NULL;
-		return -1;
+		goto fail;
 	}
+	/* FAT allows 512 to 4096 bytes, a sector must fit the dir buffer */
+	if (!is_power_of_2(mydata->sect_size) || (mydata->sect_size < 512)
+	    || (mydata->sect_size > 4096)
+	    || (mydata->sect_size > CONFIG_SYS_FAT_PRELOAD_DIR))
+		goto fail;
 
 	/* Get size of a cluster (in sectors) */
 	mydata->clust_size = bs->cluster_size;
+	if (!is_power_of_2(mydata->clust_size))
+		goto fail;
 
 	/* The first FAT starts behind the reserved sectors */
 	mydata->fat_sect = FAT2CPU16(bs->reserved);
+	if (!mydata->fat_sect || !bs->fats)
+		goto fail;
 
 	/* Get the size of a FAT (in sectors); only the FAT32 boot sector has
 	   no 16 bit FAT size, FAT12 and FAT16 are told apart further below */
@@ -860,21 +866,33 @@ int fat_set_blk_dev(struct blk_desc *dev_desc, struct disk_partition *info)
 		vistart = (struct volume_info *)&(bs->fat32_length);
 		mydata->fatsize = 16;
 	}
+	if (!mydata->fat_length)
+		goto fail;
 
-	/* Get beginning of root directory */
-	mydata->rootdir_sect = mydata->fat_length * bs->fats + mydata->fat_sect;
+	/* Get beginning of root directory; 64 bit as the boot sector values
+	   may describe a layout beyond the device */
+	data_sect = (__u64)mydata->fat_length * bs->fats + mydata->fat_sect;
+	mydata->rootdir_sect = data_sect;
 
 	/* Get the size of the root directory (in sectors); in case of FAT32,
 	   rootdir_length is zero as the root directory is located in the data
 	   region and can grow arbitrarily. */
 	mydata->rootdir_length = 0;
-	if (mydata->fatsize != 32)
-		mydata->rootdir_length =
-			((bs->dir_entries[1] << 8) + bs->dir_entries[0])
-			* sizeof(struct dir_entry) / mydata->sect_size;
+	if (mydata->fatsize != 32) {
+		__u32 bytes = ((bs->dir_entries[1] << 8) + bs->dir_entries[0])
+			* sizeof(struct dir_entry);
+
+		/* A partial sector would shift the data region */
+		if (bytes % mydata->sect_size)
+			goto fail;
+		mydata->rootdir_length = bytes / mydata->sect_size;
+	}
 
 	/* Get the beginning of the data region */
-	mydata->data_sect = mydata->rootdir_sect + mydata->rootdir_length;
+	data_sect += mydata->rootdir_length;
+	if (data_sect >= mydata->sectors)
+		goto fail;
+	mydata->data_sect = data_sect;
 
 	/* Get the size of the data region (in sectors) */
 	mydata->data_length = mydata->sectors - mydata->data_sect;
@@ -894,10 +912,8 @@ int fat_set_blk_dev(struct blk_desc *dev_desc, struct disk_partition *info)
 	mydata->fatbuf_sectors = CONFIG_SYS_FAT_PRELOAD_FAT/mydata->sect_size;
 	mydata->fatbuf_entries = mydata->sect_size;
 	if (mydata->fatsize == 32) {
-		if (clusters > 268435445) {
-			cur_dev = NULL;
-			return -1;
-		}
+		if (clusters > 268435445)
+			goto fail;
 		mydata->eof = 0x0FFFFFF8;
 		mydata->fatbuf_entries *= mydata->fatbuf_sectors;
 		mydata->fatbuf_entries /= 4;
@@ -919,6 +935,32 @@ int fat_set_blk_dev(struct blk_desc *dev_desc, struct disk_partition *info)
 	mydata->dirbuf = dir_buffer;
 	mydata->max_cluster = clusters + 2;
 
+	/* The FAT may be too short for all clusters of the data region */
+	fat_entries = (__u64)mydata->fat_length * mydata->sect_size * 8;
+	do_div(fat_entries, mydata->fatsize);
+	if (mydata->max_cluster > fat_entries)
+		mydata->max_cluster = fat_entries;
+
+	/* Clusters behind the partition would be read from the next one; the
+	   FAT type stays as the boot sector describes it. A partition size of
+	   zero is unknown, not empty. */
+	if (cur_part_info.size && (mydata->sectors > cur_part_info.size)) {
+		__u64 part_clusters;
+
+		printf("Warning: FAT file system is larger than its partition\n");
+		if (data_sect >= cur_part_info.size)
+			goto fail;
+		part_clusters = cur_part_info.size - data_sect;
+		do_div(part_clusters, mydata->clust_size);
+		if (mydata->max_cluster > part_clusters + 2)
+			mydata->max_cluster = part_clusters + 2;
+	}
+
+	/* The FAT32 root directory is a cluster chain in the data region */
+	if ((mydata->fatsize == 32) && ((mydata->rootdir_clust < 2)
+	    || (mydata->rootdir_clust >= mydata->max_cluster)))
+		goto fail;
+
 	/* Get volume name from volume information */
 	mydata->volume_name[0] = '\0';
 	if (vistart->ext_boot_sign == 0x29)
@@ -927,6 +969,10 @@ int fat_set_blk_dev(struct blk_desc *dev_desc, struct disk_partition *info)
 		strcpy(mydata->volume_name, FAT_DEF_VOLUME);
 
 	return 0;
+
+fail:
+	cur_dev = NULL;
+	return -1;
 }
 
 /**
