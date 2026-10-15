@@ -848,25 +848,30 @@ int fat_set_blk_dev(struct blk_desc *dev_desc, struct disk_partition *info)
 	/* The first FAT starts behind the reserved sectors */
 	mydata->fat_sect = FAT2CPU16(bs->reserved);
 
-	/* Get the size of a FAT (in sectors) */
+	/* Get the size of a FAT (in sectors); only the FAT32 boot sector has
+	   no 16 bit FAT size, FAT12 and FAT16 are told apart further below */
 	mydata->fat_length = FAT2CPU16(bs->fat_length);
 	if (mydata->fat_length == 0) {
 		vistart = (struct volume_info *)
 			                 (buffer + sizeof(struct boot_sector));
 		mydata->fat_length = FAT2CPU32(bs->fat32_length);
-	} else
+		mydata->fatsize = 32;
+	} else {
 		vistart = (struct volume_info *)&(bs->fat32_length);
+		mydata->fatsize = 16;
+	}
 
 	/* Get beginning of root directory */
 	mydata->rootdir_sect = mydata->fat_length * bs->fats + mydata->fat_sect;
 
 	/* Get the size of the root directory (in sectors); in case of FAT32,
-	   bs->dir_entries (and therefore rootdir_length) will be zero as the
-	   root directory is located in the data region and can grow
-	   arbitrarily. */
-	mydata->rootdir_length =
-		((bs->dir_entries[1] << 8) + bs->dir_entries[0])
-		* sizeof(struct dir_entry) / mydata->sect_size;
+	   rootdir_length is zero as the root directory is located in the data
+	   region and can grow arbitrarily. */
+	mydata->rootdir_length = 0;
+	if (mydata->fatsize != 32)
+		mydata->rootdir_length =
+			((bs->dir_entries[1] << 8) + bs->dir_entries[0])
+			* sizeof(struct dir_entry) / mydata->sect_size;
 
 	/* Get the beginning of the data region */
 	mydata->data_sect = mydata->rootdir_sect + mydata->rootdir_length;
@@ -875,37 +880,39 @@ int fat_set_blk_dev(struct blk_desc *dev_desc, struct disk_partition *info)
 	mydata->data_length = mydata->sectors - mydata->data_sect;
 
 	/* Get beginning of root directory if located in data region */
-	mydata->rootdir_clust = mydata->rootdir_length ? 0
-		                               : FAT2CPU32(bs->root_cluster);
+	mydata->rootdir_clust = 0;
+	if (mydata->fatsize == 32)
+		mydata->rootdir_clust = FAT2CPU32(bs->root_cluster);
 	/* Get number of clusters */
 	clusters = mydata->data_length / mydata->clust_size;
 
-	/* Get FAT type. FAT drivers should look only at the number of
-	   clusters to distinguish between FAT12, FAT16, and FAT32. A FAT file
-	   system with up to 4084 clusters is FAT12, 4085 to 65525 clusters is
-	   FAT16 and (despite the name) FAT32 only uses 28 bit FAT entries and
-	   therefore 65526 to 268435445 clusters is a FAT32 file system. */
+	/* Get FAT type. The boot sector layout tells FAT32 from FAT12/16,
+	   as tools create FAT32 below 65526 clusters, too. A FAT12/16 file
+	   system with up to 4084 clusters is FAT12, above is FAT16. FAT16
+	   can address 65525 clusters, FAT32 (despite the name) only uses 28
+	   bit FAT entries and can address 268435445 clusters. */
 	mydata->fatbuf_sectors = CONFIG_SYS_FAT_PRELOAD_FAT/mydata->sect_size;
 	mydata->fatbuf_entries = mydata->sect_size;
-	if (clusters <= 4084) {
+	if (mydata->fatsize == 32) {
+		if (clusters > 268435445) {
+			cur_dev = NULL;
+			return -1;
+		}
+		mydata->eof = 0x0FFFFFF8;
+		mydata->fatbuf_entries *= mydata->fatbuf_sectors;
+		mydata->fatbuf_entries /= 4;
+	} else if (clusters <= 4084) {
 		mydata->fatsize = 12;
 		mydata->eof = 0xFF8;
 		mydata->fatbuf_sectors /= 3;
 		mydata->fatbuf_entries *= mydata->fatbuf_sectors * 2;
 		mydata->fatbuf_sectors *= 3;
-	} else if (clusters <= 65525) {
-		mydata->fatsize = 16;
+	} else {
+		if (clusters > 65525)
+			clusters = 65525;
 		mydata->eof = 0xFFF8;
 		mydata->fatbuf_entries *= mydata->fatbuf_sectors;
 		mydata->fatbuf_entries /= 2;
-	} else if (clusters <= 268435445) {
-		mydata->fatsize = 32;
-		mydata->eof = 0x0FFFFFF8;
-		mydata->fatbuf_entries *= mydata->fatbuf_sectors;
-		mydata->fatbuf_entries /= 4;
-	} else {
-		cur_dev = NULL;		  /* Unknown FAT type (exFAT?) */
-		return -1;
 	}
 	mydata->fatbufnum = (__u32)-1;
 	mydata->fatbuf = fat_buffer;
