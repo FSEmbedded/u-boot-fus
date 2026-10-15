@@ -246,6 +246,9 @@ static __u32 get_fatent(struct fsdata *mydata, __u32 cluster)
 	__u8 *fatentry;
 	__u32 ret = 0;
 
+	if ((cluster < 2) || (cluster >= mydata->max_cluster))
+		return ret;
+
 	bufnum = cluster / mydata->fatbuf_entries;
 	offset = cluster - bufnum * mydata->fatbuf_entries;
 
@@ -253,6 +256,10 @@ static __u32 get_fatent(struct fsdata *mydata, __u32 cluster)
 	if (bufnum != mydata->fatbufnum) {
 		__u32 count = mydata->fatbuf_sectors;
 		__u32 sector = bufnum * count;
+
+		/* The boot sector may declare a FAT shorter than the clusters */
+		if (sector >= mydata->fat_length)
+			return ret;
 		if (sector + count > mydata->fat_length)
 			count = mydata->fat_length - sector;
 		sector += mydata->fat_sect;
@@ -555,6 +562,8 @@ static int fat_read_at(struct wc_dirinfo *wdi, struct wc_fileinfo *wfi,
 	sect_size = mydata->sect_size;
 	bytes_per_cluster = mydata->clust_size * sect_size;
 	cluster = wfi->reference;
+	if ((cluster < 2) || (cluster >= mydata->max_cluster))
+		return -EIO;
 
 	do {
 		/* Combine sectors to a long chunk if they are in sequence */
