@@ -162,6 +162,13 @@ int flush_dirty_fat_buffer(fsdata *mydata)
 }
 #endif
 
+/* Check whether the FAT holds an entry for cluster 'entry' */
+static bool fat_has_entry(fsdata *mydata, __u32 entry)
+{
+	return ((u64)entry + 1) * mydata->fatsize <=
+	       (u64)mydata->fatlength * mydata->sect_size * 8;
+}
+
 /*
  * Get the entry at index 'entry' in a FAT (12/16/32) table.
  * On failure 0x00 is returned.
@@ -172,7 +179,8 @@ static __u32 get_fatent(fsdata *mydata, __u32 entry)
 	__u32 offset, off8;
 	__u32 ret = 0x00;
 
-	if (CHECK_CLUST(entry, mydata->fatsize)) {
+	if (CHECK_CLUST(entry, mydata->fatsize) ||
+	    !fat_has_entry(mydata, entry)) {
 		log_err("Invalid FAT entry: %#08x\n", entry);
 		return ret;
 	}
