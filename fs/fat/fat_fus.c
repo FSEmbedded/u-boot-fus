@@ -583,6 +583,12 @@ static int fat_read_at(struct wc_dirinfo *wdi, struct wc_fileinfo *wfi,
 	if ((cluster < 2) || (cluster >= mydata->max_cluster))
 		return -EIO;
 
+	/* A file cannot be larger than the data region, so a looping cluster
+	   chain reads no more than a valid file could */
+	if (wfi->file_size
+	    > (__u64)(mydata->max_cluster - 2) * bytes_per_cluster)
+		return -EIO;
+
 	do {
 		/* Combine sectors to a long chunk if they are in sequence */
 		sector = clust2sect(mydata, cluster);
