@@ -30,14 +30,34 @@
 #undef fat_unlink
 #undef fat_mkdir
 
-/* Mount the original driver on the current F&S mount */
+/*
+ * Mount the original driver on the current F&S mount. It bounds writes by
+ * the sector count of the boot sector only, so refuse a file system that
+ * is larger than its partition or whose partition size is unknown (0):
+ * writing could hit the data behind the partition.
+ */
 static int fat_fus_write_mount(void)
 {
 	struct disk_partition *info;
 	struct blk_desc *dev = fat_fus_get_dev(&info);
+	fsdata fsdata = { .fatbuf = NULL, };
+	int ret = -1;
 
-	if (!dev || orig_fat_set_blk_dev(dev, info)) {
+	if (dev && !orig_fat_set_blk_dev(dev, info))
+		ret = get_fs_info(&fsdata);
+	free(fsdata.fatbuf);
+	if (ret) {
 		printf("Error: FAT write cannot mount this file system\n");
+		return -1;
+	}
+
+	if (!info->size) {
+		printf("Error: Partition size unknown, FAT write refused\n");
+		return -1;
+	}
+
+	if (fsdata.total_sect > info->size) {
+		printf("Error: FAT file system is larger than its partition, write refused\n");
 		return -1;
 	}
 
