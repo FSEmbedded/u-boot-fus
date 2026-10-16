@@ -668,6 +668,19 @@ set_sectors(fsdata *mydata, u32 startsect, u8 *buffer, u32 size)
 	return 0;
 }
 
+/*
+ * Whether 'size' bytes from the start of cluster 'clustnum' lie in the data
+ * region. Beyond it, clust_to_sect() may wrap around to the sectors in front.
+ */
+static bool clusters_in_data(fsdata *mydata, u32 clustnum, loff_t size)
+{
+	u32 last = last_cluster(mydata);
+
+	return clustnum >= 2 && clustnum <= last &&
+	       size <= (loff_t)(last - clustnum + 1) * mydata->clust_size *
+		       mydata->sect_size;
+}
+
 /**
  * set_cluster() - write data to cluster
  *
@@ -682,6 +695,9 @@ set_sectors(fsdata *mydata, u32 startsect, u8 *buffer, u32 size)
 static int
 set_cluster(fsdata *mydata, u32 clustnum, u8 *buffer, u32 size)
 {
+	if (!clusters_in_data(mydata, clustnum, size))
+		return -1;
+
 	return set_sectors(mydata, clust_to_sect(mydata, clustnum),
 			   buffer, size);
 }
@@ -736,6 +752,9 @@ get_set_cluster(fsdata *mydata, __u32 clustnum, loff_t pos, __u8 *buffer,
 	*gotsize = 0;
 	if (!size)
 		return 0;
+
+	if (!clusters_in_data(mydata, clustnum, pos + size))
+		return -1;
 
 	if (!tmpbuf_cluster) {
 		tmpbuf_cluster = memalign(ARCH_DMA_MINALIGN, MAX_CLUSTSIZE);
