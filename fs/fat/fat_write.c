@@ -543,14 +543,37 @@ static int set_fatent_value(fsdata *mydata, __u32 entry, __u32 entry_value)
 }
 
 /*
+ * Last cluster a free cluster search may return: the last whole cluster of
+ * the data region, but no entry behind the end of the FAT
+ */
+static __u32 last_cluster(fsdata *mydata)
+{
+	u32 data_sect = mydata->data_begin + 2 * mydata->clust_size;
+	u64 entries = div_u64((u64)mydata->fatlength * mydata->sect_size * 8,
+			      mydata->fatsize);
+	u32 n;
+
+	if (mydata->total_sect <= data_sect)
+		return 0;
+	n = min_t(u64, (mydata->total_sect - data_sect) / mydata->clust_size + 2,
+		  entries);
+
+	return n ? n - 1 : 0;
+}
+
+/*
  * Determine the next free cluster after 'entry' in a FAT (12/16/32) table
  * and link it to 'entry'. EOC marker is not set on returned entry.
+ * Return 0 if no cluster behind 'entry' is free.
  */
 static __u32 determine_fatent(fsdata *mydata, __u32 entry)
 {
 	__u32 next_fat, next_entry = entry + 1;
+	__u32 last = last_cluster(mydata);
 
 	while (1) {
+		if (next_entry > last || CHECK_CLUST(next_entry, mydata->fatsize))
+			return 0;
 		next_fat = get_fatent(mydata, next_entry);
 		if (next_fat == 0) {
 			/* found free entry, link to entry */
@@ -801,13 +824,16 @@ get_set_cluster(fsdata *mydata, __u32 clustnum, loff_t pos, __u8 *buffer,
 }
 
 /*
- * Find the first empty cluster
+ * Find the first empty cluster, return 0 if there is none
  */
 static int find_empty_cluster(fsdata *mydata)
 {
 	__u32 fat_val, entry = 3;
+	__u32 last = last_cluster(mydata);
 
 	while (1) {
+		if (entry > last || CHECK_CLUST(entry, mydata->fatsize))
+			return 0;
 		fat_val = get_fatent(mydata, entry);
 		if (fat_val == 0)
 			break;
@@ -821,7 +847,7 @@ static int find_empty_cluster(fsdata *mydata)
  * new_dir_table() - allocate a cluster for additional directory entries
  *
  * @itr:	directory iterator
- * Return:	0 on success, -EIO otherwise
+ * Return:	0 on success, -ENOSPC if no cluster is free, -EIO otherwise
  */
 static int new_dir_table(fat_itr *itr)
 {
@@ -831,6 +857,8 @@ static int new_dir_table(fat_itr *itr)
 	unsigned int bytesperclust = mydata->clust_size * mydata->sect_size;
 
 	dir_newclust = find_empty_cluster(mydata);
+	if (!dir_newclust)
+		return -ENOSPC;
 
 	/*
 	 * Flush before updating FAT to ensure valid directory structure
@@ -1073,12 +1101,16 @@ set_clusters:
 	/* Assure that curclust is valid */
 	if (!curclust) {
 		curclust = find_empty_cluster(mydata);
+		if (!curclust)
+			goto no_space;
 		set_start_cluster(mydata, dentptr, curclust);
 	} else {
 		newclust = get_fatent(mydata, curclust);
 
 		if (IS_LAST_CLUST(newclust, mydata->fatsize)) {
 			newclust = determine_fatent(mydata, curclust);
+			if (!newclust)
+				goto no_space;
 			set_fatent_value(mydata, curclust, newclust);
 			curclust = newclust;
 		} else {
@@ -1088,10 +1120,8 @@ set_clusters:
 	}
 
 	/* TODO: already partially written */
-	if (check_overflow(mydata, curclust, filesize)) {
-		printf("Error: no space left: %llu\n", filesize);
-		return -1;
-	}
+	if (check_overflow(mydata, curclust, filesize))
+		goto no_space;
 
 	actsize = bytesperclust;
 	endclust = curclust;
@@ -1140,6 +1170,8 @@ getit:
 		filesize -= actsize;
 		buffer += actsize;
 
+		if (!newclust)
+			goto no_space;
 		if (CHECK_CLUST(newclust, mydata->fatsize)) {
 			debug("newclust: 0x%x\n", newclust);
 			debug("Invalid FAT entry\n");
@@ -1150,6 +1182,10 @@ getit:
 	} while (1);
 
 	return 0;
+
+no_space:
+	printf("Error: no space left: %llu\n", filesize);
+	return -1;
 }
 
 /**
