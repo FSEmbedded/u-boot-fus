@@ -199,7 +199,9 @@ int gzwrite(unsigned char *src, size_t len, struct blk_desc *dev,
 		       szexpected, szuncompressed);
 		return -1;
 	}
-	if (lldiv(szexpected, dev->blksz) > (dev->lba - outblock)) {
+	if (outblock > dev->lba ||
+	    szexpected / dev->blksz + (szexpected % dev->blksz != 0) >
+	    dev->lba - outblock) {
 		printf("%s: uncompressed size %zu exceeds device size\n",
 		       __func__, szexpected);
 		return -1;
