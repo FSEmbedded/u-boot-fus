@@ -273,6 +273,8 @@ static __u32 get_fatent(struct fsdata *mydata, __u32 cluster)
 
 		debug("Read FAT bufnum: %d, sector: %u, count: %u\n",
 		      bufnum, sector, count);
+		/* A failed read may leave the cache partly overwritten */
+		mydata->fatbufnum = (__u32)-1;
 		if (disk_read(sector, count, mydata->fatbuf) != count)
 			return ret;
 
