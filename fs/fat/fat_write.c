@@ -193,7 +193,7 @@ out:
 	return ret;
 }
 
-static int total_sector;
+static u32 total_sector;
 static int disk_write(__u32 block, __u32 nr_blocks, void *buf)
 {
 	ulong ret;
