@@ -719,11 +719,6 @@ out:
 	return 0;
 }
 
-/* Function to write a file, see fat_write.c ### TODO ### */
-extern unsigned long fat_write(struct wc_dirinfo *wdi, struct wc_fileinfo *wfi,
-			       void *buffer, loff_t offset, loff_t len,
-			       loff_t *actwrite);
-
 /* Callback functions for wildcard module to access directories and files */
 const struct wc_fsops fat_ops = {
 	"FAT",
@@ -731,11 +726,7 @@ const struct wc_fsops fat_ops = {
 	fat_free_dir,
 	fat_get_fileinfo,
 	fat_read_at,
-#ifdef CONFIG_FAT_WRITE
-	fat_write,
-#else
 	NULL,
-#endif
 	NULL
 };
 
@@ -994,6 +985,20 @@ int fat_set_blk_dev(struct blk_desc *dev_desc, struct disk_partition *info)
 fail:
 	cur_dev = NULL;
 	return -1;
+}
+
+/**
+ * fat_fus_get_dev() - Get the device and partition of the current mount
+ * @info: Set to the partition of the current mount
+ *
+ * Return:
+ * Device of the current mount; NULL if no FAT file system is mounted
+ */
+struct blk_desc *fat_fus_get_dev(struct disk_partition **info)
+{
+	*info = &cur_part_info;
+
+	return cur_dev;
 }
 
 /**
