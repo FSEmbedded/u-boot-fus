@@ -280,6 +280,17 @@ int gzwrite(unsigned char *src, size_t len, struct blk_desc *dev,
 					 totalfilled,
 					 szexpected);
 			if (!numfilled) {
+				/*
+				 * szexpected matches the stream only in the low
+				 * 32 bits of its uncompressed size, so the stream
+				 * may run past the size check above.
+				 */
+				if (writeblocks > dev->lba - outblock) {
+					printf("%s: write past device end at block 0x" LBAF "\n",
+					       __func__, outblock);
+					r = -1;
+					goto out;
+				}
 				blocks_written = blk_dwrite(dev, outblock,
 						    writeblocks, writebuf);
 				if (blocks_written != writeblocks) {
@@ -301,6 +312,12 @@ int gzwrite(unsigned char *src, size_t len, struct blk_desc *dev,
 	} while (r != Z_STREAM_END);
 
 	if (numfilled) {
+		if (writeblocks > dev->lba - outblock) {
+			printf("%s: write past device end at block 0x" LBAF "\n",
+			       __func__, outblock);
+			r = -1;
+			goto out;
+		}
 		blocks_written = blk_dwrite(dev, outblock,
 				    writeblocks, writebuf);
 		if (blocks_written != writeblocks) {
