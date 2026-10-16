@@ -763,6 +763,10 @@ struct fat_itr {
 	 */
 	int last_cluster;
 	/**
+	 * @clust_count:	clusters read from a chained directory
+	 */
+	unsigned int clust_count;
+	/**
 	 * @is_root:		is iterator at root directory
 	 */
 	int is_root;
@@ -804,6 +808,9 @@ struct fat_itr {
 	u8 block[MAX_CLUSTSIZE] __aligned(ARCH_DMA_MINALIGN);
 };
 
+/* A directory holds at most 65536 entries */
+#define FAT_MAX_DIR_SIZE	(65536 * sizeof(dir_entry))
+
 static int fat_itr_isdir(fat_itr *itr);
 
 /**
@@ -826,6 +833,7 @@ static int fat_itr_root(fat_itr *itr, fsdata *fsdata)
 	itr->dent = NULL;
 	itr->remaining = 0;
 	itr->last_cluster = 0;
+	itr->clust_count = 0;
 	itr->is_root = 1;
 
 	return 0;
@@ -870,6 +878,7 @@ static void fat_itr_child(fat_itr *itr, fat_itr *parent)
 	itr->dent = NULL;
 	itr->remaining = 0;
 	itr->last_cluster = 0;
+	itr->clust_count = 0;
 }
 
 /**
@@ -911,6 +920,12 @@ void *fat_next_cluster(fat_itr *itr, unsigned int *nbytes)
 		if (CHECK_CLUST(itr->next_clust, itr->fsdata->fatsize)) {
 			log_err("Invalid directory cluster: %#08x\n",
 				itr->next_clust);
+			return NULL;
+		}
+		/* This also ends a chain that loops */
+		if (itr->clust_count++ * itr->fsdata->clust_size *
+		    itr->fsdata->sect_size >= FAT_MAX_DIR_SIZE) {
+			log_err("Directory too large or its cluster chain loops\n");
 			return NULL;
 		}
 		sect = clust_to_sect(itr->fsdata, itr->next_clust);
@@ -1168,6 +1183,7 @@ static int fat_itr_resolve(fat_itr *itr, const char *path, unsigned type)
 			itr->dent = NULL;
 			itr->remaining = 0;
 			itr->last_cluster = 0;
+			itr->clust_count = 0;
 
 			if (next[0] == 0) {
 				if (type & TYPE_DIR)

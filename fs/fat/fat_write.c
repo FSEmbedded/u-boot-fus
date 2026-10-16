@@ -83,6 +83,7 @@ static int fat_move_to_cluster(fat_itr *itr, unsigned int cluster)
 	/* position to the start of the directory */
 	itr->next_clust = cluster;
 	itr->last_cluster = 0;
+	itr->clust_count = 0;
 	if (!fat_next_cluster(itr, &nbytes))
 		return -EIO;
 	itr->dent = (dir_entry *)itr->block;
@@ -879,6 +880,9 @@ static int new_dir_table(fat_itr *itr)
 	/* After a read error itr->clust is not the end of the chain */
 	if (!itr->last_cluster)
 		return -EIO;
+	/* Directories beyond this size cannot be read back */
+	if (itr->clust_count * bytesperclust >= FAT_MAX_DIR_SIZE)
+		return -ENOSPC;
 
 	dir_newclust = find_empty_cluster(mydata);
 	if (!dir_newclust)
@@ -907,6 +911,7 @@ static int new_dir_table(fat_itr *itr)
 
 	itr->dent = (dir_entry *)itr->block;
 	itr->last_cluster = 1;
+	itr->clust_count++;
 	itr->remaining = bytesperclust / sizeof(dir_entry) - 1;
 
 	return 0;
