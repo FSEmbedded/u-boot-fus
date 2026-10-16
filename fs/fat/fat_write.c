@@ -990,6 +990,7 @@ set_contents(fsdata *mydata, dir_entry *dentptr, loff_t pos, __u8 *buffer,
 	unsigned int bytesperclust = mydata->clust_size * mydata->sect_size;
 	__u32 curclust = START(dentptr);
 	__u32 endclust = 0, newclust = 0;
+	__u32 oldend = 0, oldend_val = 0;
 	u64 cur_pos, filesize;
 	loff_t offset, actsize, wsize;
 
@@ -1138,6 +1139,8 @@ set_clusters:
 		newclust = get_fatent(mydata, curclust);
 
 		if (IS_LAST_CLUST(newclust, mydata->fatsize)) {
+			oldend = curclust;
+			oldend_val = newclust;
 			newclust = determine_fatent(mydata, curclust);
 			if (!newclust)
 				goto no_space;
@@ -1214,6 +1217,18 @@ getit:
 	return 0;
 
 no_space:
+	/* Give back what this write added; its chain ends in a free entry */
+	if (oldend) {
+		newclust = get_fatent(mydata, oldend);
+		if (!IS_LAST_CLUST(newclust, mydata->fatsize)) {
+			clear_fatent(mydata, newclust);
+			set_fatent_value(mydata, oldend, oldend_val);
+		}
+	} else if (START(dentptr)) {
+		clear_fatent(mydata, START(dentptr));
+		set_start_cluster(mydata, dentptr, 0);
+	}
+	flush_dirty_fat_buffer(mydata);
 	printf("Error: no space left: %llu\n", filesize);
 	return -1;
 }
