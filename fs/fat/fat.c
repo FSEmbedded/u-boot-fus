@@ -171,13 +171,14 @@ static bool fat_has_entry(fsdata *mydata, __u32 entry)
 
 /*
  * Get the entry at index 'entry' in a FAT (12/16/32) table.
- * On failure 0x00 is returned.
+ * On failure 1 is returned: neither a free cluster nor the end of a chain,
+ * and CHECK_CLUST() rejects it.
  */
 static __u32 get_fatent(fsdata *mydata, __u32 entry)
 {
 	__u32 bufnum;
 	__u32 offset, off8;
-	__u32 ret = 0x00;
+	__u32 ret = 1;
 
 	if (CHECK_CLUST(entry, mydata->fatsize) ||
 	    !fat_has_entry(mydata, entry)) {
@@ -222,13 +223,15 @@ static __u32 get_fatent(fsdata *mydata, __u32 entry)
 
 		/* Write back the fatbuf to the disk */
 		if (flush_dirty_fat_buffer(mydata) < 0)
-			return -1;
+			return ret;
 
 		if (getsize > FATBUFBLOCKS) {
 			debug("getsize is too large for bufptr\n");
 			getsize = FATBUFBLOCKS;
 		}
 
+		/* A failed read may leave the cache partly overwritten */
+		mydata->fatbufnum = -1;
 		if (disk_read(startblock, getsize, bufptr) < 0) {
 			debug("Error reading FAT blocks\n");
 			return ret;
@@ -904,6 +907,12 @@ void *fat_next_cluster(fat_itr *itr, unsigned int *nbytes)
 		read_size = min_t(u32, itr->fsdata->clust_size,
 				  remaining_sects);
 	} else {
+		/* Broken chain, not the end: last_cluster stays 0 */
+		if (CHECK_CLUST(itr->next_clust, itr->fsdata->fatsize)) {
+			log_err("Invalid directory cluster: %#08x\n",
+				itr->next_clust);
+			return NULL;
+		}
 		sect = clust_to_sect(itr->fsdata, itr->next_clust);
 		read_size = itr->fsdata->clust_size;
 	}
@@ -937,7 +946,7 @@ void *fat_next_cluster(fat_itr *itr, unsigned int *nbytes)
 		}
 	} else {
 		itr->next_clust = get_fatent(itr->fsdata, itr->next_clust);
-		if (CHECK_CLUST(itr->next_clust, itr->fsdata->fatsize)) {
+		if (IS_LAST_CLUST(itr->next_clust, itr->fsdata->fatsize)) {
 			debug("nextclust: 0x%x\n", itr->next_clust);
 			itr->last_cluster = 1;
 		}

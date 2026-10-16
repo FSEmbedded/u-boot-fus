@@ -298,9 +298,11 @@ static int fat_find_empty_dentries(fat_itr *itr, int count)
 
 		next_dent(itr);
 		if (!itr->dent &&
-		    (!itr->is_root || itr->fsdata->fatsize == 32) &&
-		    new_dir_table(itr))
-			return -ENOSPC;
+		    (!itr->is_root || itr->fsdata->fatsize == 32)) {
+			ret = new_dir_table(itr);
+			if (ret)
+				return ret;
+		}
 	}
 out:
 	/* Position back to first directory entry */
@@ -481,6 +483,8 @@ static int set_fatent_value(fsdata *mydata, __u32 entry, __u32 entry_value)
 
 		startblock += mydata->fat_sect;
 
+		/* A failed read may leave the cache partly overwritten */
+		mydata->fatbufnum = -1;
 		if (disk_read(startblock, getsize, bufptr) < 0) {
 			debug("Error reading FAT blocks\n");
 			return -1;
@@ -568,13 +572,13 @@ static __u32 last_cluster(fsdata *mydata)
  * Determine the next free cluster after 'entry' in a FAT (12/16/32) table,
  * continuing at the first cluster behind the last one, and link it to
  * 'entry'. EOC marker is not set on returned entry.
- * Return 0 if no cluster is free.
+ * Return 0 if no cluster is free or the FAT cannot be read.
  */
 static __u32 determine_fatent(fsdata *mydata, __u32 entry)
 {
 	__u32 next_entry = entry;
 	__u32 last = last_cluster(mydata);
-	__u32 n;
+	__u32 fat_val, n;
 
 	/* Visit each cluster once; 'entry' itself may still read as free */
 	for (n = 2; n <= last; n++) {
@@ -583,13 +587,17 @@ static __u32 determine_fatent(fsdata *mydata, __u32 entry)
 			next_entry = 2;
 		if (next_entry == entry)
 			break;
-		if (get_fatent(mydata, next_entry) == 0) {
+		fat_val = get_fatent(mydata, next_entry);
+		if (fat_val == 0) {
 			/* found free entry, link to entry */
 			set_fatent_value(mydata, entry, next_entry);
 			debug("FAT%d: entry: %08x, entry_value: %04x\n",
 			      mydata->fatsize, entry, next_entry);
 			return next_entry;
 		}
+		/* The FAT cannot be read, do not fail on every cluster */
+		if (fat_val == 1)
+			break;
 	}
 
 	return 0;
@@ -831,7 +839,8 @@ get_set_cluster(fsdata *mydata, __u32 clustnum, loff_t pos, __u8 *buffer,
 }
 
 /*
- * Find the first empty cluster, return 0 if there is none
+ * Find the first empty cluster, return 0 if there is none or the FAT
+ * cannot be read
  */
 static int find_empty_cluster(fsdata *mydata)
 {
@@ -844,6 +853,9 @@ static int find_empty_cluster(fsdata *mydata)
 		fat_val = get_fatent(mydata, entry);
 		if (fat_val == 0)
 			break;
+		/* The FAT cannot be read, do not fail on every cluster */
+		if (fat_val == 1)
+			return 0;
 		entry++;
 	}
 
@@ -854,7 +866,8 @@ static int find_empty_cluster(fsdata *mydata)
  * new_dir_table() - allocate a cluster for additional directory entries
  *
  * @itr:	directory iterator
- * Return:	0 on success, -ENOSPC if no cluster is free, -EIO otherwise
+ * Return:	0 on success, -ENOSPC if no cluster is free or the FAT cannot
+ *		be read, -EIO otherwise
  */
 static int new_dir_table(fat_itr *itr)
 {
@@ -862,6 +875,10 @@ static int new_dir_table(fat_itr *itr)
 	int dir_newclust = 0;
 	int dir_oldclust = itr->clust;
 	unsigned int bytesperclust = mydata->clust_size * mydata->sect_size;
+
+	/* After a read error itr->clust is not the end of the chain */
+	if (!itr->last_cluster)
+		return -EIO;
 
 	dir_newclust = find_empty_cluster(mydata);
 	if (!dir_newclust)
@@ -1036,15 +1053,16 @@ set_contents(fsdata *mydata, dir_entry *dentptr, loff_t pos, __u8 *buffer,
 
 			newclust = get_fatent(mydata, endclust);
 
-			if (newclust != endclust + 1)
-				break;
 			if (IS_LAST_CLUST(newclust, mydata->fatsize))
 				break;
+			/* newclust also starts the next run, check it first */
 			if (CHECK_CLUST(newclust, mydata->fatsize)) {
 				debug("curclust: 0x%x\n", curclust);
 				debug("Invalid FAT entry\n");
 				return -1;
 			}
+			if (newclust != endclust + 1)
+				break;
 
 			actsize += bytesperclust;
 			endclust = newclust;
