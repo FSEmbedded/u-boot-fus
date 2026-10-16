@@ -118,7 +118,7 @@ void gzwrite_progress_finish(int returnval,
 }
 
 int gzwrite(unsigned char *src, size_t len, struct blk_desc *dev,
-	    size_t szwritebuf, off_t startoffs, size_t szexpected)
+	    size_t szwritebuf, loff_t startoffs, size_t szexpected)
 {
 	int flags;
 	z_stream s;
@@ -155,7 +155,7 @@ int gzwrite(unsigned char *src, size_t len, struct blk_desc *dev,
 	}
 
 	if (startoffs & (dev->blksz-1)) {
-		printf("%s: start offset %lu not a multiple of %lu\n",
+		printf("%s: start offset %lld not a multiple of %lu\n",
 		       __func__, startoffs, dev->blksz);
 		return -1;
 	}
@@ -199,7 +199,7 @@ int gzwrite(unsigned char *src, size_t len, struct blk_desc *dev,
 		       szexpected, szuncompressed);
 		return -1;
 	}
-	if (outblock > dev->lba ||
+	if (lldiv(startoffs, dev->blksz) > dev->lba ||
 	    szexpected / dev->blksz + (szexpected % dev->blksz != 0) >
 	    dev->lba - outblock) {
 		printf("%s: uncompressed size %zu exceeds device size\n",

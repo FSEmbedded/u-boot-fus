@@ -55,7 +55,7 @@ static int do_gzwrite(struct cmd_tbl *cmdtp, int flag,
 	unsigned char *addr;
 	unsigned long length;
 	unsigned long writebuf = 1<<20;
-	off_t startoffs = 0;
+	loff_t startoffs = 0;
 	size_t szexpected = 0;
 
 	if (argc < 5)

@@ -74,7 +74,7 @@ void gzwrite_progress_finish(int retcode, ulong totalwritten, size_t totalsize,
  * Return: 0 if OK, -1 on error
  */
 int gzwrite(unsigned char *src, size_t len, struct blk_desc *dev,
-	    size_t szwritebuf, off_t startoffs, size_t szexpected);
+	    size_t szwritebuf, loff_t startoffs, size_t szexpected);
 
 /**
  * gzip()- Compress data into a buffer using the gzip algorithm
