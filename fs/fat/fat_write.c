@@ -562,30 +562,34 @@ static __u32 last_cluster(fsdata *mydata)
 }
 
 /*
- * Determine the next free cluster after 'entry' in a FAT (12/16/32) table
- * and link it to 'entry'. EOC marker is not set on returned entry.
- * Return 0 if no cluster behind 'entry' is free.
+ * Determine the next free cluster after 'entry' in a FAT (12/16/32) table,
+ * continuing at the first cluster behind the last one, and link it to
+ * 'entry'. EOC marker is not set on returned entry.
+ * Return 0 if no cluster is free.
  */
 static __u32 determine_fatent(fsdata *mydata, __u32 entry)
 {
-	__u32 next_fat, next_entry = entry + 1;
+	__u32 next_entry = entry;
 	__u32 last = last_cluster(mydata);
+	__u32 n;
 
-	while (1) {
-		if (next_entry > last || CHECK_CLUST(next_entry, mydata->fatsize))
-			return 0;
-		next_fat = get_fatent(mydata, next_entry);
-		if (next_fat == 0) {
+	/* Visit each cluster once; 'entry' itself may still read as free */
+	for (n = 2; n <= last; n++) {
+		if (++next_entry > last ||
+		    CHECK_CLUST(next_entry, mydata->fatsize))
+			next_entry = 2;
+		if (next_entry == entry)
+			break;
+		if (get_fatent(mydata, next_entry) == 0) {
 			/* found free entry, link to entry */
 			set_fatent_value(mydata, entry, next_entry);
-			break;
+			debug("FAT%d: entry: %08x, entry_value: %04x\n",
+			      mydata->fatsize, entry, next_entry);
+			return next_entry;
 		}
-		next_entry++;
 	}
-	debug("FAT%d: entry: %08x, entry_value: %04x\n",
-	       mydata->fatsize, entry, next_entry);
 
-	return next_entry;
+	return 0;
 }
 
 /**
