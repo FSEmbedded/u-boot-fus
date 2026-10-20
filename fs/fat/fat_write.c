@@ -1464,6 +1464,7 @@ int file_fat_write_at(const char *filename, loff_t pos, void *buffer,
 
 	debug("writing %s\n", filename);
 
+	*actwrite = 0;
 	filename_copy = strdup(filename);
 	if (!filename_copy)
 		return -ENOMEM;
@@ -1510,9 +1511,15 @@ int file_fat_write_at(const char *filename, loff_t pos, void *buffer,
 		if (pos == -1)
 			/* Append to the end */
 			pos = FAT2CPU32(retdent->size);
-		if (pos > retdent->size) {
+		if (pos < 0 || pos > FAT2CPU32(retdent->size)) {
 			/* No hole allowed */
 			ret = -EINVAL;
+			goto exit;
+		}
+
+		/* The file size field has 32 bits */
+		if (size < 0 || size > 0xffffffff - pos) {
+			ret = -EFBIG;
 			goto exit;
 		}
 
@@ -1528,6 +1535,11 @@ int file_fat_write_at(const char *filename, loff_t pos, void *buffer,
 		if (pos) {
 			/* No hole allowed */
 			ret = -EINVAL;
+			goto exit;
+		}
+
+		if (size < 0 || size > 0xffffffff) {
+			ret = -EFBIG;
 			goto exit;
 		}
 
