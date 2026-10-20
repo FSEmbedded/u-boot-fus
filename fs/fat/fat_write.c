@@ -214,6 +214,94 @@ static int disk_write(__u32 block, __u32 nr_blocks, void *buf)
 	return ret;
 }
 
+#define FSINFO_LEAD_SIG		0x41615252
+#define FSINFO_STRUCT_SIG	0x61417272
+#define FSINFO_STRUCT		484
+#define FSINFO_FREE		488
+#define FSINFO_NEXT		492
+#define FSINFO_UNKNOWN		0xffffffff
+
+static __u32 last_cluster(fsdata *mydata);
+
+/*
+ * Before the first FAT change of an operation, take the free cluster count
+ * from the FSInfo sector and mark it unknown there, so an interrupted
+ * operation leaves no wrong count behind. fsinfo_update() sets it again.
+ * Like Linux, only the lead and struct signatures are checked. After an I/O
+ * error every later FAT write of the operation fails too, as some callers
+ * ignore a failed flush: the FAT on the device stays as it was.
+ */
+static int fsinfo_mark_unknown(fsdata *mydata)
+{
+	__u8 *buf;
+	__u32 count;
+	int ret = -1;
+
+	if (!mydata->fsinfo_sect || mydata->fsinfo_state)
+		return mydata->fsinfo_state < 0 ? -1 : 0;
+
+	buf = malloc_cache_aligned(mydata->sect_size);
+	if (!buf || disk_read(mydata->fsinfo_sect, 1, buf) < 0)
+		goto out;
+
+	if (get_unaligned_le32(buf) != FSINFO_LEAD_SIG ||
+	    get_unaligned_le32(buf + FSINFO_STRUCT) != FSINFO_STRUCT_SIG) {
+		/* Not an FSInfo sector: leave it alone */
+		mydata->fsinfo_sect = 0;
+		ret = 0;
+		goto out;
+	}
+
+	/* No more free clusters than data clusters */
+	count = get_unaligned_le32(buf + FSINFO_FREE);
+	mydata->free_clust = count < last_cluster(mydata) ? count :
+							    FSINFO_UNKNOWN;
+	if (count != FSINFO_UNKNOWN) {
+		put_unaligned_le32(FSINFO_UNKNOWN, buf + FSINFO_FREE);
+		if (disk_write(mydata->fsinfo_sect, 1, buf) < 0)
+			goto out;
+	}
+	mydata->fsinfo_state = 1;
+	ret = 0;
+out:
+	if (ret)
+		mydata->fsinfo_state = -1;
+	free(buf);
+	return ret;
+}
+
+/*
+ * After the last FAT change of an operation, store the free cluster count
+ * and the last allocated cluster as the next free hint. On failure the
+ * count just stays unknown.
+ */
+static void fsinfo_update(fsdata *mydata)
+{
+	__u8 *buf;
+	__u32 count = mydata->free_clust + mydata->free_delta;
+
+	if (mydata->fsinfo_state <= 0)
+		return;
+
+	buf = malloc_cache_aligned(mydata->sect_size);
+	if (!buf || disk_read(mydata->fsinfo_sect, 1, buf) < 0)
+		goto err;
+
+	/* A wrong count from before may run out of range */
+	if (mydata->free_clust != FSINFO_UNKNOWN &&
+	    count < last_cluster(mydata))
+		put_unaligned_le32(count, buf + FSINFO_FREE);
+	if (mydata->next_free)
+		put_unaligned_le32(mydata->next_free, buf + FSINFO_NEXT);
+	if (disk_write(mydata->fsinfo_sect, 1, buf) < 0)
+		goto err;
+	free(buf);
+	return;
+err:
+	printf("Warning: FSInfo not updated, free cluster count unknown\n");
+	free(buf);
+}
+
 /*
  * Write fat buffer into block device
  */
@@ -229,6 +317,11 @@ static int flush_dirty_fat_buffer(fsdata *mydata)
 
 	if ((!mydata->fat_dirty) || (mydata->fatbufnum == -1))
 		return 0;
+
+	if (fsinfo_mark_unknown(mydata)) {
+		debug("error: FSInfo sector\n");
+		return -1;
+	}
 
 	/* Cap length if fatlength is not a multiple of FATBUFBLOCKS */
 	if (startblock + getsize > fatlength)
@@ -444,7 +537,7 @@ fill_dir_slot(fat_itr *itr, const char *l_name, const char *shortname)
  */
 static int set_fatent_value(fsdata *mydata, __u32 entry, __u32 entry_value)
 {
-	__u32 bufnum, offset, off16;
+	__u32 bufnum, offset, off16, old;
 	__u16 val1, val2;
 
 	if (!fat_has_entry(mydata, entry))
@@ -499,6 +592,14 @@ static int set_fatent_value(fsdata *mydata, __u32 entry, __u32 entry_value)
 	/* Set the actual entry */
 	switch (mydata->fatsize) {
 	case 32:
+		/* Count for FSInfo: a free entry is 0 in its low 28 bits */
+		old = FAT2CPU32(((__u32 *)mydata->fatbuf)[offset]) & 0x0fffffff;
+		if (!old && entry_value) {
+			mydata->free_delta--;
+			mydata->next_free = entry;
+		} else if (old && !entry_value) {
+			mydata->free_delta++;
+		}
 		((__u32 *) mydata->fatbuf)[offset] = cpu_to_le32(entry_value);
 		break;
 	case 16:
@@ -1584,6 +1685,8 @@ int file_fat_write_at(const char *filename, loff_t pos, void *buffer,
 
 	/* Write directory table to device */
 	ret = flush_dir(itr);
+	if (!ret)
+		fsinfo_update(mydata);
 
 exit:
 	free(filename_copy);
@@ -1775,6 +1878,8 @@ int fat_unlink(const char *filename)
 	}
 
 	ret = delete_dentry_long(itr);
+	if (!ret)
+		fsinfo_update(&fsdata);
 
 exit:
 	free(fsdata.fatbuf);
@@ -1918,6 +2023,8 @@ int fat_mkdir(const char *dirname)
 
 	/* Write directory table to device */
 	ret = flush_dir(itr);
+	if (!ret)
+		fsinfo_update(mydata);
 
 exit:
 	free(dirname_copy);

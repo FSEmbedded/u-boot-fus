@@ -194,6 +194,11 @@ typedef struct fsdata {
 	__u32	root_cluster;	/* First cluster of root dir for FAT32 */
 	u32	total_sect;	/* Number of sectors */
 	int	fats;		/* Number of FATs */
+	__u16	fsinfo_sect;	/* FAT32 FSInfo sector, 0 if none */
+	int	fsinfo_state;	/* 1: its free count marked unknown, -1: I/O error */
+	__u32	free_clust;	/* Its free count before this operation */
+	int	free_delta;	/* Clusters freed minus clusters allocated */
+	__u32	next_free;	/* Last cluster allocated, 0 if none */
 } fsdata;
 
 struct fat_itr;

@@ -684,7 +684,12 @@ static int get_fs_info(fsdata *mydata)
 		mydata->data_begin = mydata->rootdir_sect -
 					(mydata->clust_size * 2);
 		mydata->root_cluster = bs.root_cluster;
+		/* Like Linux: 0 means sector 1; it must be a reserved sector */
+		mydata->fsinfo_sect = bs.info_sector ? bs.info_sector : 1;
+		if (mydata->fsinfo_sect >= mydata->fat_sect)
+			mydata->fsinfo_sect = 0;
 	} else {
+		mydata->fsinfo_sect = 0;
 		mydata->rootdir_size = (get_unaligned_le16(bs.dir_entries) *
 					 sizeof(dir_entry)) /
 					 mydata->sect_size;
