@@ -7,6 +7,7 @@
  * OCRAM (352KB) layout SPL/ATF
  * --------------------
  * 0x2048_0000: SPL			(224KB)	CONFIG_SPL_TEXT_BASE
+ * 0x204B_7C00: DDR_QB_MSB		( 1KB)	(used in SM)
  * 0x204B_8000: DDR_QB			(64KB)	(used in SM)
  * 0x204C_8000: DDR_RETENTIO		(64KB)	(used in SM)
  * 0x204D_8000: (end of OCRAM)
