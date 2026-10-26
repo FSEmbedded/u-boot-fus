@@ -81,11 +81,19 @@ static int do_fsimage_version(struct cmd_tbl *cmdtp, int flag, int argc,
 	return fs_image_do_version(argc, argv);
 }
 
+#if CONFIG_IS_ENABLED(IMX_SNPS_DDR_PHY_QB_GEN)
+static int do_fsimage_qb(struct cmd_tbl *cmdtp, int flag, int argc,
+			      char * const argv[])
+{
+	return fs_image_do_qb(argc, argv);
+}
+#endif
+
 /* Subcommands for "fsimage" */
 static struct cmd_tbl cmd_fsimage_sub[] = {
 	U_BOOT_CMD_MKENT(arch, 0, 1, do_fsimage_arch, "", ""),
 	U_BOOT_CMD_MKENT(board-id, 0, 1, do_fsimage_boardid, "", ""),
-#ifdef CONFIG_CMD_FDT
+#if CONFIG_IS_ENABLED(CMD_FDT)
 	U_BOOT_CMD_MKENT(board-cfg, 4, 1, do_fsimage_boardcfg, "", ""),
 #endif
 	U_BOOT_CMD_MKENT(boot, 0, 1, do_fsimage_boot, "", ""),
@@ -94,6 +102,9 @@ static struct cmd_tbl cmd_fsimage_sub[] = {
 	U_BOOT_CMD_MKENT(save, 8, 0, do_fsimage_save, "", ""),
 	U_BOOT_CMD_MKENT(fuse, 6, 0, do_fsimage_fuse, "", ""),
 	U_BOOT_CMD_MKENT(version, 0, 0, do_fsimage_version, "", ""),
+#if CONFIG_IS_ENABLED(IMX_SNPS_DDR_PHY_QB_GEN)
+	U_BOOT_CMD_MKENT(qb, 1, 0, do_fsimage_qb, "", ""),
+#endif
 };
 
 static int do_fsimage(struct cmd_tbl *cmdtp, int flag, int argc,

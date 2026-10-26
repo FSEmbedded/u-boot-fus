@@ -134,6 +134,10 @@ u32 fs_image_getprop_u32(const void *fdt, int cfg_offs, int rev_offs,
 void fs_image_update_header(struct fs_header_v1_0 *fsh,
 				   uint size, uint fsh_flags);
 
+/* Update size, flags and padsize, calculate CRC32 if requested */
+void fs_image_update_idx_header(struct index_info *idx_info,
+				   uint size, uint fsh_flags);
+
 /* Add the board revision as BOARD-ID to the given BOARD-CFG and update CRC32 */
 void fs_image_board_cfg_set_board_rev(struct fs_header_v1_0 *cfg_fsh);
 
@@ -515,6 +519,9 @@ int fs_image_do_save(int argc, char * const argv[]);
 
 /* Burn the fuses according to the NBoot in DRAM */
 int fs_image_do_fuse(int argc, char * const argv[]);
+
+/* Save QB-Training Data within DRAM-INFO in DRAM */
+int fs_image_do_qb(int argc, char * const argv[]);
 
 /* Show version of fsimage */
 int fs_image_do_version(int argc, char * const argv[]);

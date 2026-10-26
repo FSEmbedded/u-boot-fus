@@ -671,6 +671,43 @@ void fs_image_update_header(struct fs_header_v1_0 *fsh,
 	}
 }
 
+/* Update size, flags and padsize, calculate CRC32 if requested */
+void fs_image_update_idx_header(struct index_info *idx_info,
+				   uint size, uint fsh_flags)
+{
+	struct fs_header_v1_0 *fsh = (void *)idx_info->fsh;
+	struct fs_header_v1_0 *fsh_idx = (void *)idx_info->fsh_idx;
+
+	u8 padsize = 0;
+
+	if (!idx_info)
+		return;
+
+	padsize = size % 16;
+	if (padsize)
+		padsize = 16 - padsize;
+
+	fsh->info.file_size_low = size;
+	fsh->info.padsize = padsize;
+	fsh->info.flags = fsh_flags | FSH_FLAGS_DESCR;
+
+	if (fsh_flags & (FSH_FLAGS_CRC32)) {
+		unsigned char *crc32_start = (void *)idx_info->fsi;
+		unsigned int crc32_size = 0;
+		u32 *pcs = (u32 *)&fsh->type[12];
+
+		*pcs = 0;
+		crc32_size += size;
+
+		*pcs = crc32(0, crc32_start, crc32_size);
+		debug("- Setting CRC32 for %s to 0x%08x\n", fsh->type, *pcs);
+	}
+
+	fs_image_update_header(fsh_idx,
+				fs_image_get_size(fsh_idx, false),
+				FSH_FLAGS_CRC32| FSH_FLAGS_INDEX);
+}
+
 /* Add the board revision as BOARD-ID to the given BOARD-CFG and update CRC32 */
 void fs_image_board_cfg_set_board_rev(struct fs_header_v1_0 *cfg_fsh)
 {

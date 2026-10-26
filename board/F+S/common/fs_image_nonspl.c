@@ -217,6 +217,9 @@ const char fsimage_usage[] =
 	"fsimage fuse [-f] [stored | " IMAGE_SPEC "]\n"
 	"    - Program fuses according to the current BOARD-CFG\n"
 	"      WARNING: This is a one time option and cannot be undone!\n"
+
+	"fsimage qb [save | erase]\n"
+	"    - Save or Erase Quick Boot training data within DRAM-INFO.\n"
 #endif
 #ifdef __UBOOT__
 	"\n"
@@ -4072,6 +4075,78 @@ int fs_image_do_fuse(int argc, char * const argv[])
 
 	return CMD_RET_SUCCESS;
 }
+
+#if CONFIG_IS_ENABLED(IMX_SNPS_DDR_PHY_QB_GEN)
+int fs_image_do_qb(int argc, char * const argv[])
+{
+	struct nboot_info *ni_stored;
+	bool do_save;
+	const struct fs_header_v1_0 *fsh;
+	const void *cfg_fdt;
+	int bcfg_offs, rev_offs;
+	const char *dram_type;
+	struct index_info idx_info;
+
+	argv++;		/* Skip command keyword */
+	argc--;
+	if (argc != 1)
+		return CMD_RET_USAGE;
+
+	if (!strncmp(argv[0], "save", sizeof("save")))
+		do_save = true;
+	else if (!strncmp(argv[0], "erase", sizeof("erase")))
+		do_save = false;
+	else
+		return CMD_RET_USAGE;
+
+	ni_stored = fs_image_get_stored_nboot_info();
+	fs_image_read_board_cfg();
+
+	// Get DRAM-Type
+	cfg_fdt = fs_image_get_cfg_fdt();
+	bcfg_offs = fs_image_get_board_cfg_offs(cfg_fdt);
+
+	if (bcfg_offs < 0)
+		return CMD_RET_FAILURE;
+
+	rev_offs = fs_image_get_board_rev_subnode(cfg_fdt, bcfg_offs);
+	if (bcfg_offs < 0)
+		return CMD_RET_FAILURE;
+
+	dram_type = fs_image_getprop(cfg_fdt, bcfg_offs, rev_offs, "dram-type", NULL);
+	if (!dram_type)
+		return CMD_RET_FAILURE;
+
+	// SAVE/ERASE QB-DATA
+	fsh = fs_image_find_all((void *)get_loadaddr(), "DRAM-QB", dram_type, &idx_info);
+	if (!fsh) {
+		printf("Could not find suitable DRAM-INFO within NBOOT at 0x%08lx\n", get_loadaddr());
+		puts("run fsimage load and try again.\n");
+		return CMD_RET_FAILURE;
+	}
+
+	if (do_save)
+		memcpy((void *)idx_info.fsi, (void *)CONFIG_SAVED_QB_STATE_BASE, SZ_64K);
+	else
+		memset((void *)idx_info.fsi, 0, SZ_64K);
+
+	// Update CRC32
+	fs_image_update_idx_header(&idx_info,
+					fs_image_get_size(idx_info.fsh, false),
+					FSH_FLAGS_CRC32);
+
+	fsh = fs_image_find_all((void *)get_loadaddr(), "DRAM-INFO", dram_type, NULL);
+	if (!fsh)
+		return CMD_RET_FAILURE;
+
+	fs_image_update_header((void *)fsh, fs_image_get_size(fsh, false),
+				FSH_FLAGS_CRC32 | FSH_FLAGS_EXTRA);
+
+	printf("%s QB-DATA within DRAM-INFO at 0x%p\n",
+			do_save ? "Saved" : "Erased", idx_info.fsi);
+	return CMD_RET_SUCCESS;
+}
+#endif /* IMX_SNPS_DDR_PHY_QB_GEN */
 #endif /* __UBOOT__ */
 
 /* Show version of fsimage */
