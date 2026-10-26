@@ -238,7 +238,7 @@ static int fs_image_load_image_mmc(struct flash_info *fi, int copy,
 	if (sub->flags & SUB_IS_ENV) {
 		size = si->size;
 	} else if (sub->flags & SUB_IS_CNTR) {
-		size = si->size;
+		size = si->size - FSH_SIZE;
 	} else {
 		err = fs_image_get_size_from_header(fi, offs, lim, sub, &size);
 		if (err)
