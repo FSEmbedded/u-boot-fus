@@ -15,7 +15,7 @@
 		board-name = "PicoCOM93";
 		board-fdt = "picocom93";
 
-		/* DRAM: B.ICDRAM.54 */
+		/* DRAM: B.ICDRAM.52 */
 		dram-type = "lpddr4";
 		dram-timing = "lpddr4_pcom_2g3200m1ch1cs";
 		dram-size = <0x800>;		/* In MiB */
