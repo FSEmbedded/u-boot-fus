@@ -52,7 +52,7 @@ $(obj)/%_SPL.fsi: spl/u-boot-spl.bin
 $(obj)/%_CORTEX-M.fsi: $(srctree)/board/$(BOARDDIR)/m7_image.bin
 	$(call cmd,copy)
 
-$(eval $(call fsc,boot_info,-a 0x400-0x40 -t BOOT-INFO -d $(BOARD)))
+$(eval $(call fsc,$(srctree),boot_info,-a 0x400-0x40 -t BOOT-INFO -d $(BOARD)))
 
 # -----------------------------------------------------------------------------
 #
@@ -90,7 +90,24 @@ $(obj)/%_BOARD-CFG.fsi: $(obj)/.%.dts.tmp
 	$(call cmd,dtco)
 
 # 3. Build F&S container image
-$(eval $(call fsc,board_info,-a 0x400 -t BOARD-INFO -d $(BOARD)))
+$(eval $(call fsc,$(srctree),board_info,-a 0x400 -t BOARD-INFO -d $(BOARD)))
+
+# -----------------------------------------------------------------------------
+# Workarround for ELE Authentication Error
+# ELE allows only 8 Images to be validated within a container.
+# Pack 7 Images into one BOARD-INFO cntr
+FS_GENCFG := $(srctree)/scripts/fs_gencfg.sh
+NUM_IMG_PER_CNTR := 7
+BCFG_NUM_CNTR := $(shell echo $$(( ($(words $(board_info_others)) + $(NUM_IMG_PER_CNTR) - 1) / $(NUM_IMG_PER_CNTR) )))
+BOARD_CFG_CNTRS := \
+	$(foreach n,$(shell seq 1 $$(( $(BCFG_NUM_CNTR)))), \
+		$(obj)/board_info_$(n).fs)
+
+$(shell $(FS_GENCFG) $(shell echo $$(( $(NUM_IMG_PER_CNTR) + 1 ))) $(srctree)/$(src)/board_info.cfg $(objtree)/$(src))
+
+$(foreach bcfg, $(BOARD_CFG_CNTRS), \
+	$(eval $(call fsc,$(objtree),$(notdir $(bcfg:.fs=)),-a 0x400 -t BOARD-INFO -d $(BOARD))))
+
 
 # -----------------------------------------------------------------------------
 #
@@ -153,7 +170,7 @@ $(obj)/%_DRAM-FW.fsi:
 
 # 3. Prepare DRAM-QB region
 $(obj)/%_DRAM-QB.fsi:
-	@dd if=/dev/zero of=$@ bs=1024 count=64
+	${Q}dd if=/dev/zero of=$@ bs=1024 count=64
 
 # 4. Compile DRAM timings
 $(obj)/%_timing.o: TYPE = $(*F).x
@@ -170,11 +187,40 @@ $(obj)/%_DRAM-TIMING.fsi: $(obj)/.%_timing.elf.tmp
 
 # 7. Create lpddr5_info.fs/lpddr4x_info.fs
 ifneq ($(wildcard $(LPDDR5_CFG)),)
-$(eval $(call fsc,lpddr5_info,-a 0x400 -t DRAM-INFO -d lpddr5))
+$(eval $(call fsc,$(srctree),lpddr5_info,-a 0x400 -t DRAM-INFO -d lpddr4))
 endif
 
 ifneq ($(wildcard $(LPDDR4X_CFG)),)
-$(eval $(call fsc,lpddr4x_info,-a 0x400 -t DRAM-INFO -d lpddr4x))
+$(eval $(call fsc,$(srctree),lpddr4x_info,-a 0x400 -t DRAM-INFO -d lpddr4x))
+endif
+
+# -----------------------------------------------------------------------------
+# Workarround for ELE Authentication Error
+# ELE allows only 8 Images to be validated within a container.
+# Pack 7 Images into one DRAM-INFO cntr
+
+ifneq ($(wildcard $(LPDDR5_CFG)),)
+LPDDR5_NUM_CNTR := $(shell echo $$(( ($(words $(lpddr5_info_others)) + $(NUM_IMG_PER_CNTR) - 1) / $(NUM_IMG_PER_CNTR) )))
+LPDDR5_CNTRS := \
+	$(foreach n,$(shell seq 1 $$(( $(LPDDR5_NUM_CNTR)))), \
+		$(obj)/lpddr5_info_$(n).fs)
+
+$(shell $(FS_GENCFG) $(shell echo $$(( $(NUM_IMG_PER_CNTR) + 1 ))) $(srctree)/$(src)/lpddr5_info.cfg $(objtree)/$(src))
+
+$(foreach lpddr5, $(LPDDR5_CNTRS), \
+	$(eval $(call fsc,$(objtree),$(notdir $(lpddr5:.fs=)),-a 0x400 -t DRAM-INFO -d lpddr5)))
+endif
+
+ifneq ($(wildcard $(LPDDR4X_CFG)),)
+LPDDR4X_NUM_CNTR := $(shell echo $$(( ($(words $(lpddr4x_info_others)) + $(NUM_IMG_PER_CNTR) - 1) / $(NUM_IMG_PER_CNTR) )))
+LPDDR4X_CNTRS := \
+	$(foreach n,$(shell seq 1 $$(( $(LPDDR4X_NUM_CNTR)))), \
+		$(obj)/lpddr4x_info_$(n).fs)
+
+$(shell $(FS_GENCFG) $(shell echo $$(( $(NUM_IMG_PER_CNTR) + 1 ))) $(srctree)/$(src)/lpddr4x_info.cfg $(objtree)/$(src))
+
+$(foreach lpddr4x, $(LPDDR4X_CNTRS), \
+	$(eval $(call fsc,$(objtree),$(notdir $(lpddr4x:.fs=)),-a 0x400 -t DRAM-INFO -d lpddr4x)))
 endif
 
 # -----------------------------------------------------------------------------
@@ -205,9 +251,9 @@ $(obj)/extra.fs: $(EXTRA_FILES_OBJ)
 NBOOT_FILES = \
 	$(obj)/boot_info.fs \
 	$(obj)/board_id.fsh \
-	$(obj)/board_info.fs \
-	$(if $(wildcard $(LPDDR5_CFG)),$(obj)/lpddr5_info.fs) \
-	$(if $(wildcard $(LPDDR4X_CFG)),$(obj)/lpddr4x_info.fs) \
+	$(BOARD_CFG_CNTRS) \
+	$(if $(wildcard $(LPDDR5_CFG)),$(LPDDR5_CNTRS)) \
+	$(if $(wildcard $(LPDDR4X_CFG)),$(LPDDR4X_CNTRS)) \
 	$(obj)/extra.fs
 
 nboot-$(BOARD)-$(NBOOT_SUFFIX).fs: $(NBOOT_FILES)

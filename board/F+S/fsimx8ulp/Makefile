@@ -47,7 +47,7 @@ ifneq ($(CONFIG_OPTEE),y)
 SED_UBOOT_EXTRA = -e '/^IMAGE.*TEE/d'
 endif
 
-$(eval $(call fsc,uboot,-t U-BOOT-INFO -d $(BOARD),$(SED_UBOOT_EXTRA)))
+$(eval $(call fsc,$(srctree),uboot,-t U-BOOT-INFO -d $(BOARD),$(SED_UBOOT_EXTRA)))
 
 uboot.fs: $(obj)/uboot.fs
 	$(call cmd,copy)

@@ -52,7 +52,7 @@ $(obj)/%_CORTEX-M.fsi: $(srctree)/board/$(BOARDDIR)/m33_image.bin
 $(obj)/%_UPOWER.fsi: $(NXP_PATH)/upower.bin
 	$(call cmd,copy)
 
-$(eval $(call fsc,boot_info,-a 0x400-0x40 -t BOOT-INFO -d $(BOARD)))
+$(eval $(call fsc,$(srctree),boot_info,-a 0x400-0x40 -t BOOT-INFO -d $(BOARD)))
 
 # -----------------------------------------------------------------------------
 #
@@ -90,62 +90,23 @@ $(obj)/%_BOARD-CFG.fsi: $(obj)/.%.dts.tmp
 	$(call cmd,dtco)
 
 # 3. Build F&S container image
-$(eval $(call fsc,board_info,-a 0x400 -t BOARD-INFO -d $(BOARD)))
+$(eval $(call fsc,$(srctree),board_info,-a 0x400 -t BOARD-INFO -d $(BOARD)))
 
 # -----------------------------------------------------------------------------
 # Workarround for ELE Authentication Error
-# ELE allows only 31 Images to be validated within a container.
-# Group 4 Board-CFG files into one container image to reduce number of Images.
+# ELE allows only 8 Images to be validated within a container.
+# Pack 7 Images into one BOARD-INFO cntr
+FS_GENCFG := $(srctree)/scripts/fs_gencfg.sh
+NUM_IMG_PER_CNTR := 7
+BCFG_NUM_CNTR := $(shell echo $$(( ($(words $(board_info_others)) + $(NUM_IMG_PER_CNTR) - 1) / $(NUM_IMG_PER_CNTR) )))
+BOARD_CFG_CNTRS := \
+	$(foreach n,$(shell seq 1 $$(( $(BCFG_NUM_CNTR)))), \
+		$(obj)/board_info_$(n).fs)
 
-ALIGN := 0x400
-NUM_IMG_PER_GROUP := 4
-NUM_GROUPS := $(shell echo $$(( ($(words $(board_info_others)) + $(NUM_IMG_PER_GROUP) - 1) / $(NUM_IMG_PER_GROUP) )))
-BOARD_CFG_BINS := $(addprefix $(obj)/.,$(addsuffix .tmp,$(notdir $(board_info_others))))
-BOARD_CFG_GROUPS := \
-	$(foreach n,$(shell seq 0 $$(( $(NUM_GROUPS) - 1 ))), \
-		$(obj)/board_info_grp$(n).fsi)
+$(shell $(FS_GENCFG) $(shell echo $$(( $(NUM_IMG_PER_CNTR) + 1 ))) $(srctree)/$(src)/board_info.cfg $(objtree)/$(src))
 
-define gen_groups
-GROUP$(1) := $$(wordlist \
-	$$(shell expr $(1) \* $(NUM_IMG_PER_GROUP) + 1), \
-	$$(shell expr \( $(1) + 1 \) \* $(NUM_IMG_PER_GROUP)), \
-	$$(BOARD_CFG_BINS))
-
-$$(obj)/board_info_grp$(1).fsi: $$(GROUP$(1))
-	$$(call cmd,cat)
-endef
-
-$(foreach n,$(shell seq 0 $$(( $(NUM_GROUPS) - 1 ))), \
-	$(eval $(call gen_groups,$(n))))
-
-#ensure correct alignment of CFG-Image to match board_info_INDEX.fs
-$(obj)/.%_BOARD-CFG.fsi.tmp: $(obj)/%_BOARD-CFG.fsi
-	@size=$$(stat -c%s $<); \
-	aligned=$$(( ($$size + $(ALIGN) - 1) & ~($(ALIGN) - 1) )); \
-	objcopy -I binary -O binary --pad-to=$$aligned --gap-fill=0x0 $< $@
-
-#generate mkimage cfg file
-$(obj)/.board_info_group.cfg.tmp: $(obj)/.board_info.cfg.tmp $(BOARD_CFG_GROUPS)
-	@line_begin=$$(grep -n DATA $< | head -n 1 | cut -d':' -f1); \
-	head -n $$((line_begin)) $< > $@; \
-	for file in $(BOARD_CFG_GROUPS); do \
-		echo "DATA	A35	$$file	0x20055000" >> $@; \
-	done
-
-#create IMX-Container with grouped board-cfgs
-MKIMAGEFLAGS_.board_info_group_cntr.tmp = \
-	-n $(obj)/.board_info_group.cfg.tmp -T $(MKIMAGE_TYPE) -e $(CONFIG_TEXT_BASE)
-
-$(obj)/.board_info_group_log.tmp: $(obj)/.board_info_group_cntr.tmp
-$(obj)/.board_info_group_cntr.tmp: MKIMAGEOUTPUT := $(obj)/.board_info_group_log.tmp
-$(obj)/.board_info_group_cntr.tmp: /dev/null $(board_info_index) $(obj)/.board_info_group.cfg.tmp
-	$(call if_changed,mkimage)
-
-$(obj)/board_info_group.fs: $(obj)/.board_info_group_cntr.tmp $(obj)/.board_info_group_log.tmp
-	$(eval board_info_group_index_offs := \
-		$(shell grep -oP 'image offset \(aligned\): \K[^ ]+' \
-			 $(obj)/.board_info_group_log.tmp))
-	$(call cmd,fsimg, -c -w -e $(board_info_group_index_offs) -a 0x400 -t BOARD-INFO -d $(BOARD) $<)
+$(foreach bcfg, $(BOARD_CFG_CNTRS), \
+	$(eval $(call fsc,$(objtree),$(notdir $(bcfg:.fs=)),-a 0x400 -t BOARD-INFO -d $(BOARD))))
 
 
 # -----------------------------------------------------------------------------
@@ -190,11 +151,41 @@ $(obj)/%_DRAM-TIMING.fsi: $(obj)/.%_timing.elf.tmp
 
 # 6. Create lpddr4_info.fs/lpddr4x_info.fs
 ifneq ($(wildcard $(LPDDR4_CFG)),)
-$(eval $(call fsc,lpddr4_info,-a 0x400 -t DRAM-INFO -d lpddr4))
+$(eval $(call fsc,$(srctree),lpddr4_info,-a 0x400 -t DRAM-INFO -d lpddr4))
 endif
 
 ifneq ($(wildcard $(LPDDR4X_CFG)),)
-$(eval $(call fsc,lpddr4x_info,-a 0x400 -t DRAM-INFO -d lpddr4x))
+$(eval $(call fsc,$(srctree),lpddr4x_info,-a 0x400 -t DRAM-INFO -d lpddr4x))
+endif
+
+
+# -----------------------------------------------------------------------------
+# Workarround for ELE Authentication Error
+# ELE allows only 8 Images to be validated within a container.
+# Pack 7 Images into one DRAM-INFO cntr
+
+ifneq ($(wildcard $(LPDDR4_CFG)),)
+LPDDR4_NUM_CNTR := $(shell echo $$(( ($(words $(lpddr4_info_others)) + $(NUM_IMG_PER_CNTR) - 1) / $(NUM_IMG_PER_CNTR) )))
+LPDDR4_CNTRS := \
+	$(foreach n,$(shell seq 1 $$(( $(LPDDR4_NUM_CNTR)))), \
+		$(obj)/lpddr4_info_$(n).fs)
+
+$(shell $(FS_GENCFG) $(shell echo $$(( $(NUM_IMG_PER_CNTR) + 1 ))) $(srctree)/$(src)/lpddr4_info.cfg $(objtree)/$(src))
+
+$(foreach lpddr4, $(LPDDR4_CNTRS), \
+	$(eval $(call fsc,$(objtree),$(notdir $(lpddr4:.fs=)),-a 0x400 -t DRAM-INFO -d lpddr4)))
+endif
+
+ifneq ($(wildcard $(LPDDR4X_CFG)),)
+LPDDR4X_NUM_CNTR := $(shell echo $$(( ($(words $(lpddr4x_info_others)) + $(NUM_IMG_PER_CNTR) - 1) / $(NUM_IMG_PER_CNTR) )))
+LPDDR4X_CNTRS := \
+	$(foreach n,$(shell seq 1 $$(( $(LPDDR4X_NUM_CNTR)))), \
+		$(obj)/lpddr4x_info_$(n).fs)
+
+$(shell $(FS_GENCFG) $(shell echo $$(( $(NUM_IMG_PER_CNTR) + 1 ))) $(srctree)/$(src)/lpddr4x_info.cfg $(objtree)/$(src))
+
+$(foreach lpddr4x, $(LPDDR4X_CNTRS), \
+	$(eval $(call fsc,$(objtree),$(notdir $(lpddr4x:.fs=)),-a 0x400 -t DRAM-INFO -d lpddr4x)))
 endif
 
 # -----------------------------------------------------------------------------
@@ -225,9 +216,9 @@ $(obj)/extra.fs: $(EXTRA_FILES_OBJ)
 NBOOT_FILES = \
 	$(obj)/boot_info.fs \
 	$(obj)/board_id.fsh \
-	$(obj)/board_info_group.fs \
-	$(if $(wildcard $(LPDDR4_CFG)),$(obj)/lpddr4_info.fs) \
-	$(if $(wildcard $(LPDDR4X_CFG)),$(obj)/lpddr4x_info.fs) \
+	$(BOARD_CFG_CNTRS) \
+	$(if $(wildcard $(LPDDR4_CFG)),$(LPDDR4_CNTRS)) \
+	$(if $(wildcard $(LPDDR4X_CFG)),$(LPDDR4X_CNTRS)) \
 	$(obj)/extra.fs
 
 nboot-$(BOARD)-$(NBOOT_SUFFIX).fs: $(NBOOT_FILES)

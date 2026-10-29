@@ -216,13 +216,15 @@ quiet_cmd_index = INDEX   $@
 #    rules needed to build the final F&S container <c>.fs, including the INDEX
 #    image.
 #
-# argument $(1): Name <c> of F&S container to build, e.g. board_info; this is
+# argument $(1):  Base directory of the U-Boot build ($(srctree) or $(objtree))
+#
+# argument $(2): Name <c> of F&S container to build, e.g. board_info; this is
 #                used to build file names and variable names. Therefore avoid
 #                '-' in <c> and use '_' instead.
-# argument $(2): Additional arguments to add to the addfsheader command for the
+# argument $(3): Additional arguments to add to the addfsheader command for the
 #                final container <c>.fs. This typically includes options -a, -t
 #                and -d for alignment, image type and image description.
-# argument $(3): Additional sed script to apply on cfg file (optional).
+# argument $(4): Additional sed script to apply on cfg file (optional).
 #
 # Data flow:
 # 1. <c>.cfg --> (cmd_cfg/sed) --> .<c>.cfg.tmp
@@ -233,35 +235,35 @@ quiet_cmd_index = INDEX   $@
 define fsc
 # Define shortcuts for used filenames
 
-$(1)_cfg := $$(srctree)/$$(src)/$(1).cfg
-$(1)_cfg_tmp := $$(obj)/.$(1).cfg.tmp
-$(1)_images := $$(shell sed -n $$(SED_PATHS) $(3) $$(SED_FILES) $$($(1)_cfg))
-$(1)_index := $$(or $$(word 1, $$(filter %_INDEX.fs, $$($(1)_images))), $$(obj)/.$(1)_index.fs)
-$(1)_others := $$(if $$($(1)_index), $$(filter-out $$($(1)_index),$$($(1)_images)), $$($(1)_images))
+$(2)_cfg := $(1)/$$(src)/$(2).cfg
+$(2)_cfg_tmp := $$(obj)/.$(2).cfg.tmp
+$(2)_images := $$(shell sed -n $$(SED_PATHS) $(4) $$(SED_FILES) $$($(2)_cfg))
+$(2)_index := $$(or $$(word 1, $$(filter %_INDEX.fs, $$($(2)_images))), $$(obj)/.$(2)_index.fs)
+$(2)_others := $$(if $$($(2)_index), $$(filter-out $$($(2)_index),$$($(2)_images)), $$($(2)_images))
 
 # 1. Replace path variables in cfg file
-$$($(1)_cfg_tmp): $$($(1)_cfg)
-	$$(call cmd,cfg,$(3))
+$$($(2)_cfg_tmp): $$($(2)_cfg)
+	$$(call cmd,cfg,$(4))
 
 # 2. Build INDEX by building F&S headers for all images
-$$($(1)_index): $$($(1)_others)
+$$($(2)_index): $$($(2)_others)
 	$$(call cmd,index)
 
-MKIMAGEFLAGS_.$(1)_cntr.tmp = \
-	-n $$($(1)_cfg_tmp) -T $$(MKIMAGE_TYPE) -e $$(CONFIG_TEXT_BASE)
+MKIMAGEFLAGS_.$(2)_cntr.tmp = \
+        -n $$($(2)_cfg_tmp) -T $$(MKIMAGE_TYPE) -e $$(CONFIG_TEXT_BASE)
 
 # 3. Build the container by calling mkimage
-$$(obj)/.$(1)_log.tmp: $$(obj)/.$(1)_cntr.tmp
-$$(obj)/.$(1)_cntr.tmp: MKIMAGEOUTPUT := $$(obj)/.$(1)_log.tmp
-$$(obj)/.$(1)_cntr.tmp: /dev/null $$($(1)_index) $$($(1)_cfg_tmp) FORCE
-#	$$(Q)$(srctree)/tools/imx_cntr_image.sh $$(obj)/.$(1)_cfg.tmp
+$$(obj)/.$(2)_log.tmp: $$(obj)/.$(2)_cntr.tmp
+$$(obj)/.$(2)_cntr.tmp: MKIMAGEOUTPUT := $$(obj)/.$(2)_log.tmp
+$$(obj)/.$(2)_cntr.tmp: /dev/null $$($(2)_index) $$($(2)_cfg_tmp) FORCE
+#	$$(Q)$(srctree)/tools/imx_cntr_image.sh $$(obj)/.$(2)_cfg.tmp
 	$$(call if_changed,mkimage)
 
 # 4. Add F&S header (with extra offset to the INDEX) for the final F&S image
-$$(obj)/$(1).fs: $$(obj)/.$(1)_cntr.tmp $$(obj)/.$(1)_log.tmp
-	$$(eval $(1)_index_offs := \
+$$(obj)/$(2).fs: $$(obj)/.$(2)_cntr.tmp $$(obj)/.$(2)_log.tmp
+	$$(eval $(2)_index_offs := \
 		$$(shell grep -oP 'image offset \(aligned\): \K[^ ]+' \
-			 $$(obj)/.$(1)_log.tmp))
-	$$(call cmd,fsimg, -c -w -e $$($(1)_index_offs) $(2) $$<)
+			$$(obj)/.$(2)_log.tmp))
+	$$(call cmd,fsimg, -c -w -e $$($(2)_index_offs) $(3) $$<)
 
 endef
