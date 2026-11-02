@@ -853,7 +853,7 @@ int do_save(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[],
 	if (fs_set_blk_dev(argv[1], argv[2], fstype))
 		return 1;
 
-	addr = hextoul(argv[3], NULL);
+	addr = parse_loadaddr(argv[3], NULL);
 	filename = argv[4];
 	bytes = hextoul(argv[5], NULL);
 	if (argc >= 7)

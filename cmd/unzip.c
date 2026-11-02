@@ -64,7 +64,7 @@ static int do_gzwrite(struct cmd_tbl *cmdtp, int flag,
 	if (ret < 0)
 		return CMD_RET_FAILURE;
 
-	addr = (unsigned char *)hextoul(argv[3], NULL);
+	addr = (unsigned char *)parse_loadaddr(argv[3], NULL);
 	length = hextoul(argv[4], NULL);
 
 	if (5 < argc) {
