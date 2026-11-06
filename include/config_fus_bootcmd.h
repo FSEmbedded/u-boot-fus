@@ -408,6 +408,7 @@
 
 #endif
 
+#if defined(CONFIG_FS_CNTR_COMMON)
 #define FUS_WIN_BOOT 										\
 	"mmc_boot="										\
 		"if mmc dev ${devnum}; then "							\
@@ -416,10 +417,35 @@
 			"run scan_dev_for_boot_part; "						\
 		"fi;\0"										\
 	"scan_dev_for_uefi_fit="								\
-		"mmc read ${loadaddr} 0x3a00 0xfff; "						\
+		"if test \"${sec_boot}\" = \"yes\"; then "					\
+			"mmc read ${cntr_addr_r} 0x3a00 0x1800; "				\
+			"if auth_cntr ${cntr_addr_r} ; then "					\
+				"echo \"Container is valid\"; "					\
+				"bootm ${cntr_loadaddr}; "					\
+			"else "									\
+				"echo \"Container is invalid!\"; "				\
+			"fi; "									\
+		"else "										\
+			"mmc read ${loadaddr} 0x3a00 0x1800; "					\
+			"if iminfo ${loadaddr} ; then "						\
+				"bootm ${loadaddr}; "						\
+			"fi; "									\
+		"fi;\0"										\
+
+#else
+#define FUS_WIN_BOOT 										\
+	"mmc_boot="										\
+		"if mmc dev ${devnum}; then "							\
+			"devtype=mmc; "								\
+			"run scan_dev_for_uefi_fit; "						\
+			"run scan_dev_for_boot_part; "						\
+		"fi;\0"										\
+	"scan_dev_for_uefi_fit="								\
+		"mmc read ${loadaddr} 0x3a00 0x1800; "						\
 		"if iminfo ${loadaddr} ; then "							\
 			"bootm ${loadaddr}; "							\
 		"fi;\0"										\
 
+#endif /* defined(CONFIG_FS_CNTR_COMMON) */
 
 #endif /* _CONFIG_FUS_BOOTCMD */
