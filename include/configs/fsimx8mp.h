@@ -180,7 +180,7 @@
 	".rootfs_part_B=2\0"						\
 	".rootfs_part=1\0"						\
 	".kernel_mmc=setenv kernel n=.boot_part\\\\${slot_}\\\\;"	\
-	" mmc rescan\\\\; load mmc ${mmcdev}:\\\\${!n} . \\\\${bootdir}${bootfile}\0" \
+	" mmc rescan\\\\; load mmc ${mmcdev}:\\\\${!n} . \\\\${bootdir}${bootfile}\\\\${signed_boot_switch}\0"	\
 	".fdt_mmc=setenv fdt n=.boot_part\\\\${slot_}\\\\; mmc rescan\\\\; " \
 	" load mmc ${mmcdev}:\\\\${!n} ${fdtaddr} \\\\${bootdir}\\\\${bootfdt}" BOOT_WITH_FDT \
 	".rootfs_mmc=setenv set_rootfs n=.rootfs_part\\\\${slot_}\\\\;" \
@@ -243,6 +243,14 @@
 		"done; "                                                \
 		"echo \"Boot failed, system corrupted\"; "   \
 		"setenv boot_failed 1;\0"                    \
+	"boot_signed="							\
+		"if test ${sec_boot} = \"yes\"; then "			\
+			"setenv bootdir ${bootdir}signed/; "		\
+			"setenv signed_boot_switch _signed; "		\
+			"setenv bootfdt ${bootfdt}${signed_boot_switch}; "\
+		"else; "						\
+			"true; "					\
+		"fi;\0"							\
 
 
 /* Generic variables */
@@ -262,13 +270,13 @@
 		"if test \"x${use_ab}\" = x1; then "        \
 			"run .init_fs_updater selector; "   \
 			"if test -z \"${boot_failed}\"; then "\
-				"run set_bootargs kernel fdt; "	\
+				"run boot_signed set_bootargs kernel fdt; "	\
 				"run failed_update_reset; "     \
 			"fi; "                              \
 		"else "                                 \
 			"setenv rauc_cmd; "                 \
 			"run .init_init; "                  \
-			"run set_bootargs kernel fdt; "     \
+			"run boot_signed set_bootargs kernel fdt; "     \
 		"fi\0"
 
 #if defined(CONFIG_ENV_IS_IN_MMC)
