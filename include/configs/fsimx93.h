@@ -110,9 +110,10 @@
 	MCORE_BOOT								\
 	FUS_LEGACY_BOOT								\
 	FUS_WIN_BOOT								\
-	".default_boot=setenv boot_targets fus_legacy "				\
+	"use_ab=true\0"								\
+	".default_boot=setenv boot_targets "					\
 		"mmc0 mmc1 usb0 usb1;\0"					\
-	"boot_targets=fus_legacy mmc0 mmc1 usb0 usb1\0"
+	"boot_targets=mmc0 mmc1 usb0 usb1\0"
 
 
 /* Link Definitions */

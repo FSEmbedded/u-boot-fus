@@ -104,10 +104,6 @@
 	"update=0000\0"										\
 	"application=A\0"									\
 	"update_reboot_state=0\0"								\
-	".boot_part_A=distro_bootpart=1; \0"							\
-	".boot_part_B=distro_bootpart=2; \0"							\
-	".rootfs_part_A=distro_rootpart=5; \0"							\
-	".rootfs_part_B=distro_rootpart=6; \0"							\
 	"bootcmd_mmc0_ab=use_ab=true; run bootcmd_mmc0; use_ab=false;\0"			\
 	"bootcmd_mmc1_ab=use_ab=true; run bootcmd_mmc1; use_ab=false;\0"			\
 	"scan_dev_for_ab_boot="									\
@@ -180,7 +176,7 @@
 	"bd_kernel=undef\0"									\
 	"set_bootargs="										\
 		"setenv bootargs \"console=${console} ${login} root=${root} ${mode} ${network} "\
-			"${init} ${mcore_clk} ${rauc_cmd} ${extra}\"\0"		\
+			"${init} ${mcore_clk} ${rauc_cmd} ${extra}\"\0"				\
 	"cma_size=256M\0"									\
 	".tftp_nfs=setenv boot_targets tftp_nfs;\0"						\
 	".tftp_mmc=setenv boot_targets tftp_mmc;\0"						\
@@ -235,12 +231,23 @@
 		"fi;\0"										\
 	"scan_dev_for_boot_part="								\
 		"env delete devplist; "								\
+		"env delete bootprefix; "							\
 		"part list ${devtype} ${devnum} -bootable devplist; "				\
 		"if env exists devplist; then "							\
+			"setexpr distro_rootpart sub '.* ' '' \"${devplist}\" || " 		\
+									"distro_rootpart=1; " 	\
+			"setexpr distro_rootpart ${distro_rootpart} + 1; "			\
 			"if test \"${use_ab}\" = \"true\"; then "				\
+				"env exists .boot_part_A || "					\
+					"setenv .boot_part_A distro_bootpart=1; "		\
+				"env exists .boot_part_B || "					\
+					"setenv .boot_part_B distro_bootpart=2; "		\
+				"env exists .rootfs_part_A || "					\
+					"setenv .rootfs_part_A distro_rootpart=3; "		\
+				"env exists .rootfs_part_B || "					\
+					"setenv .rootfs_part_B distro_rootpart=4; "		\
 				"run scan_dev_for_ab_boot; "					\
 			"else "									\
-				"distro_rootpart=${default_rootpart}; "				\
 				"for distro_bootpart in ${devplist}; do "			\
 					"if fstype ${devtype} ${devnum}:${distro_bootpart} bootfstype; then "	\
 						"part uuid ${devtype} ${devnum}:${distro_rootpart} distro_rootpart_uuid; "\
@@ -250,6 +257,20 @@
 			"fi; "									\
 			"echo \"Failed to Boot from ${devtype}${devnum}\"; "			\
 		"else "										\
+			"if test \"${use_ab}\" = \"true\"; then "				\
+				"setenv .boot_part_A distro_bootpart=1; "			\
+				"setenv .boot_part_B distro_bootpart=2; "			\
+				"setenv .rootfs_part_A distro_rootpart=1; "			\
+				"setenv .rootfs_part_B distro_rootpart=2; "			\
+				"bootprefix=\"/boot\"; "					\
+				"run scan_dev_for_ab_boot; "					\
+			"else "									\
+				"distro_bootpart=1; "						\
+				"distro_rootpart=1; "						\
+				"bootprefix=\"/boot\"; "					\
+				"part uuid ${devtype} ${devnum}:${distro_rootpart} distro_rootpart_uuid; "\
+				"run scan_dev_for_boot; "					\
+			"fi; "									\
 			"echo \"Failed to scan for Boot-Partitions\"; "				\
 			"setenv devplist; "							\
 		"fi;\0"										\
@@ -274,20 +295,20 @@
 		"load ${devtype} ${devnum}:${distro_bootpart} ${scriptaddr} ${prefix}/${script}; " \
 		"source ${scriptaddr};\0"							\
 	"scan_dev_for_images="									\
-		"if test -e ${devtype} ${devnum}:${distro_bootpart} ${bootfile}; then "		\
-			"echo Kernel ${bootfile} found; " 					\
-			"if test -e ${devtype} ${devnum}:${distro_bootpart} ${fdtfile}; then " 	\
-				"echo DeviceTree ${fdtfile} found; " 				\
+		"if test -e ${devtype} ${devnum}:${distro_bootpart} ${bootprefix}/${bootfile}; then "		\
+			"echo Kernel ${bootprefix}/${bootfile} found; " 			\
+			"if test -e ${devtype} ${devnum}:${distro_bootpart} ${bootprefix}/${fdtfile}; then " 	\
+				"echo DeviceTree ${bootprefix}/${fdtfile} found; " 		\
 				"run boot_a_image; " 						\
 			"else " 								\
-				"echo ${fdtfile} not found!; "					\
+				"echo ${bootprefix}/${fdtfile} not found!; "			\
 			"fi; " 									\
 		"else "										\
-			"echo \"Kernel ${bootfile} not found!\"; "				\
+			"echo \"Kernel ${bootprefix}/${bootfile} not found!\"; "		\
 		"fi;\0"										\
 	"boot_a_image="										\
-		"load ${devtype} ${devnum}:${distro_bootpart} ${kernel_addr_r} ${bootfile}; "	\
-		"load ${devtype} ${devnum}:${distro_bootpart} ${fdt_addr_r} ${fdtfile}; "	\
+		"load ${devtype} ${devnum}:${distro_bootpart} ${kernel_addr_r} ${bootprefix}/${bootfile}; "	\
+		"load ${devtype} ${devnum}:${distro_bootpart} ${fdt_addr_r} ${bootprefix}/${fdtfile}; "	\
 		"setenv root PARTUUID=${distro_rootpart_uuid} rootwait; "			\
 		"run set_bootargs; "								\
 		"booti ${kernel_addr_r} - ${fdt_addr_r};\0"					\
@@ -377,7 +398,7 @@
 			"echo \"container is invalid!\"; "					\
 		"fi;\0"										\
 	"boot_a_cntr_image="									\
-		"load ${devtype} ${devnum}:${distro_bootpart} ${cntr_addr_r} ${bootcntrfile}; "	\
+		"load ${devtype} ${devnum}:${distro_bootpart} ${cntr_addr_r} ${bootprefix}/${bootcntrfile}; "	\
 		"setenv root PARTUUID=${distro_rootpart_uuid} rootwait; "				\
 		"run set_bootargs; "								\
 		"echo \"check container signature ...\"; "					\
@@ -388,11 +409,11 @@
 			"echo  \"container is invalid!\"; "					\
 		"fi;\0"										\
 	"scan_dev_for_cntr_images="								\
-		"if test -e ${devtype} ${devnum}:${distro_bootpart} ${bootcntrfile}; then "	\
+		"if test -e ${devtype} ${devnum}:${distro_bootpart} ${bootprefix}/${bootcntrfile}; then "	\
 			"echo FIT-Image ${bootcntrfile} found; "				\
 			"run boot_a_cntr_image; "						\
 		"else "										\
-			"echo \"FIT-Image ${bootcntrfile} not found!\"; "			\
+			"echo \"FIT-Image ${bootprefix}/${bootcntrfile} not found!\"; "			\
 		"fi;\0"										\
 	"scan_dev_for_boot="									\
 		"echo Scanning ${devtype} \"${devnum}:${distro_bootpart}...\"; " 		\
