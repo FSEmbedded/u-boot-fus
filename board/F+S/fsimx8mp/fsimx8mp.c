@@ -1036,6 +1036,19 @@ int board_usb_init(int index, enum usb_init_type init)
 
 	strcpy(dr_mode,dev_read_string(dev, "dr_mode"));
 
+	/* MK 2026-11-13: Exception for flashing in production:
+	 * armStone-Interface does not correctly pull CC-lanes
+	 * for Type-C, so ignore tcpc when USB-Boot is detected.
+	 */
+	if (is_usb_boot()) {
+		switch (fs_board_get_type())
+		{
+			case BT_ARMSTONEMX8MP:
+			case BT_ARMSTONEMX8MPr2:
+				tcpc = false;
+		}
+	}
+
 	/* Handle USB_OTG devices */
 	if (!strcmp(dr_mode, "otg")) {
 		/* Shutdown the previous configuration */
