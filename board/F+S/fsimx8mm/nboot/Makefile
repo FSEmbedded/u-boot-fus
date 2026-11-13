@@ -9,7 +9,7 @@ include spl/include/autoconf.mk
 # NBoot version with year and month. Please update for every release. If there
 # needs to be more than one release within a month, add .1, .2, .3, ..., e.g.
 # 2021.03.2 for the third release in March 2021.
-NBOOT_VERSION = 2024.09.9
+NBOOT_VERSION = 2024.09.10
 
 # List of files to add to BOARD-CONFIGS image. The file name depends on the
 # names given in the Selectsoft WaWi for the board, without the PCB revision.
@@ -61,6 +61,8 @@ BOARD_CONFIGS = \
 	OSM8MM-FERT1.fs \
 	OSM8MM-FERT2.fs \
 	OSM8MM-FERT3.fs \
+	OSM8MM-FERT4.fs \
+	OSM8MM-FERT6.fs \
 	TBS2-FERT1.fs \
 	TBS2-FERT3.fs
 
