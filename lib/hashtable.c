@@ -622,10 +622,10 @@ ssize_t hexport_r(struct hsearch_data *htab, const char sep, int flag,
 	 * save addresses and compute total length
 	 */
 	for (i = 1, n = 0, totlen = 0; i <= htab->size; ++i) {
-
 		if (htab->table[i].used > 0) {
 			struct env_entry *ep = &htab->table[i].entry;
 			int found = match_entry(ep, flag, argc, argv);
+			char *s;
 
 			if ((argc > 0) && (found == 0))
 				continue;
@@ -637,18 +637,14 @@ ssize_t hexport_r(struct hsearch_data *htab, const char sep, int flag,
 
 			totlen += strlen(ep->key);
 
-			if (sep == '\0') {
-				totlen += strlen(ep->data);
-			} else {	/* check if escapes are needed */
-				char *s = ep->data;
-
-				while (*s) {
+			/* Insert escapes */
+			s = ep->data;
+			while (*s) {
+				++totlen;
+				/* Add room for needed escape chars */
+				if ((*s == sep) || (*s == '\\'))
 					++totlen;
-					/* add room for needed escape chars */
-					if ((*s == sep) || (*s == '\\'))
-						++totlen;
-					++s;
-				}
+				++s;
 			}
 			totlen += 2;	/* for '=' and 'sep' char */
 		}
