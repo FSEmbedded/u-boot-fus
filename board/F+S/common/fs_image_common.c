@@ -22,16 +22,6 @@
 #include "fs_cntr_common.h"		/* fs_cntr_*() */
 
 
-/* Structure to handle board name and revision separately */
-struct bnr {
-	char name[MAX_DESCR_LEN];
-	unsigned int rev;
-};
-
-static struct bnr compare_bnr;		/* Used for BOARD-ID comparisons */
-static char board_id[MAX_DESCR_LEN + 1]; /* Current board-id */
-
-
 /* ------------- Functions in SPL and U-Boot ------------------------------- */
 
 struct boot_dev_name {
@@ -81,6 +71,18 @@ const char *fs_image_get_arch(void)
 {
 	return CONFIG_SYS_BOARD;
 }
+
+
+#ifdef CONFIG_FS_BOARD_CFG
+/* Structure to handle board name and revision separately */
+struct bnr {
+	char name[MAX_DESCR_LEN];
+	unsigned int rev;
+};
+
+static struct bnr compare_bnr;		/* Used for BOARD-ID comparisons */
+static char board_id[MAX_DESCR_LEN + 1]; /* Current board-id */
+
 
 /* Check image magic, type and descr; return true on match */
 static void fs_image_get_board_name_rev(const char id[MAX_DESCR_LEN],
@@ -740,3 +742,4 @@ unsigned int fs_image_get_board_rev(void)
 {
 	return compare_bnr.rev;
 }
+#endif /* CONFIG_FS_BOARD_CFG */

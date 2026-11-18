@@ -20,7 +20,7 @@ ifdef MINIMAL
 obj- := __dummy__.o
 else
 obj-$(CONFIG_FS_BOARD_COMMON)	+= fs_board_common.o
-obj-$(CONFIG_FS_IMAGE_COMMON)	+= fs_image_common.o
+obj-y += fs_image_common.o
 obj-$(CONFIG_FS_DRAM_COMMON)	+= fs_dram_common.o
 obj-$(CONFIG_FS_SPL_MEMTEST_COMMON)     += fs_memtest_common.o
 obj-$(CONFIG_FS_CNTR_COMMON)	+= fs_cntr_common.o
