@@ -400,8 +400,12 @@ static void setup_var(const char *varname, const char *content, int runvar)
 		run_command(content, 0);
 }
 
-/* Show NBoot version and set up all board specific variables */
-void fs_board_late_init_common(const char *serial_name)
+
+/* ### TODO: drop when all boards are converted to CONFIG_DM_SERIAL */
+const char *serial_name_p;		/* Pointer to basename of sercon */
+
+/* Set values for those variables that can only be determined at runtime */
+void board_env_runtime(void)
 {
 	const char *envvar;
 #ifdef CONFIG_FS_MMC_COMMON
@@ -417,36 +421,6 @@ void fs_board_late_init_common(const char *serial_name)
 	const char *bd_auxcore;
 #endif
 	char var_name[20];
-	bool conflict = false;
-
-#ifdef CONFIG_FS_BOARD_CFG
-	void *found_cfg = fs_image_get_ocram_cfg_addr();
-	void *expected_cfg = fs_image_get_regular_cfg_addr();
-	void *target_cfg = fs_board_get_dram_cfg_addr();
-
-	printf("CFG:   Found at 0x%lx", (ulong)found_cfg);
-	if (found_cfg != expected_cfg) {
-		printf(" *** Warning - expected at 0x%lx", (ulong)expected_cfg);
-		conflict = true;
-	}
-	putc('\n');
-
-	/* Set the current board_id */
-	fs_image_set_board_id_from_cfg();
-
-	/* To get OCRAM free, copy BOARD-CFG to DRAM */
-	memcpy(target_cfg, found_cfg, fs_image_get_size(found_cfg, true));
-#endif
-
-	printf("NBoot: %s", fs_board_get_nboot_version());
-	if (conflict)
-		puts(" *** Warning - not compatible with current U-Boot!");
-	putc('\n');
-
-#ifdef CONFIG_FS_SELFTEST
-	/* Save dram_result for bdinfo */
-	fs_test_ram(dram_result);
-#endif
 
 	/* Set sercon variable if not already set */
 	envvar = env_get("sercon");
@@ -454,7 +428,7 @@ void fs_board_late_init_common(const char *serial_name)
 #ifdef CONFIG_DM_SERIAL
 		char sercon[STDIO_NAME_LEN];
 
-		snprintf(sercon, STDIO_NAME_LEN, "%s%d", serial_name,
+		snprintf(sercon, STDIO_NAME_LEN, "%s%d", serial_name_p,
 			 serial_get_alias_seq());
 		env_set("sercon", sercon);
 #else
@@ -562,17 +536,21 @@ void fs_board_late_init_common(const char *serial_name)
 	setup_var("installcheck", current_bi->installcheck, 0);
 	setup_var("recovercheck", current_bi->recovercheck, 0);
 #endif
+
 #if CONFIG_IS_ENABLED(MTD_RAW_NAND)
 	setup_var("mtdids", MTDIDS_DEFAULT, 0);
 	setup_var("partition", MTDPART_DEFAULT, 0);
 #endif
+
 #ifdef CONFIG_FS_BOARD_MODE_RO
 	setup_var("mode", "ro", 0);
 #else
 	setup_var("mode", "rw", 0);
 #endif
+
 	/* Set use_ab from boot device; mtdparts below depends on it */
 	setup_var("use_ab", is_nand ? "0" : "1", 0);
+
 	/* Set boot devices for kernel, device tree and rootfs */
 	if (is_nand) {
 		bd_rootfs = "ubifs";
@@ -611,11 +589,7 @@ void fs_board_late_init_common(const char *serial_name)
 	setup_var("bootauxfile", "power_mode_switch.img", 0);
 #endif
 
-	if (fs_board_is_closed()) {
-		env_set("sec_boot", "yes");
-	} else {
-		env_set("sec_boot", "no");
-	}
+	env_set("sec_boot", fs_board_is_closed() ? "yes" : "no");
 
 	/* Set some variables by runnning another variable */
 #ifdef CONFIG_FS_UPDATE_SUPPORT
@@ -637,7 +611,46 @@ void fs_board_late_init_common(const char *serial_name)
 	setup_var("auxcore", var_name, 1);
 #endif
 #endif
+}
 
+/* Show NBoot version and set up all board specific variables */
+void fs_board_late_init_common(const char *serial_name)
+{
+	bool conflict = false;
+	__maybe_unused const char *env_migrate;
+
+#ifdef CONFIG_FS_BOARD_CFG
+	void *found_cfg = fs_image_get_ocram_cfg_addr();
+	void *expected_cfg = fs_image_get_regular_cfg_addr();
+	void *target_cfg = fs_board_get_dram_cfg_addr();
+
+	printf("CFG:   Found at 0x%lx", (ulong)found_cfg);
+	if (found_cfg != expected_cfg) {
+		printf(" *** Warning - expected at 0x%lx", (ulong)expected_cfg);
+		conflict = true;
+	}
+	putc('\n');
+
+	/* Set the current board_id */
+	fs_image_set_board_id_from_cfg();
+
+	/* To get OCRAM free, copy BOARD-CFG to DRAM */
+	memcpy(target_cfg, found_cfg, fs_image_get_size(found_cfg, true));
+#endif
+
+	serial_name_p = serial_name;
+
+	printf("NBoot: %s", fs_board_get_nboot_version());
+	if (conflict)
+		puts(" *** Warning - not compatible with current U-Boot!");
+	putc('\n');
+
+#ifdef CONFIG_FS_SELFTEST
+	/* Save dram_result for bdinfo */
+	fs_test_ram(dram_result);
+#endif
+
+	board_env_runtime();
 }
 #endif /* CONFIG_BOARD_LATE_INIT */
 

@@ -514,6 +514,9 @@ static int do_env_select(struct cmd_tbl *cmdtp, int flag, int argc,
 #endif /* CONFIG_SPL_BUILD */
 
 #ifndef CONFIG_SPL_BUILD
+/* Board can override some default values */
+__weak void board_env_runtime(void) {};
+
 static int do_env_default(struct cmd_tbl *cmdtp, int flag,
 			  int argc, char *const argv[])
 {
@@ -541,11 +544,13 @@ static int do_env_default(struct cmd_tbl *cmdtp, int flag,
 		/* Reset the whole environment */
 		env_set_default("## Resetting to default environment\n",
 				env_flag);
+		board_env_runtime();
 		return 0;
 	}
 	if (!all && (argc > 0)) {
 		/* Reset individual variables */
 		env_set_default_vars(argc, argv, env_flag);
+		board_env_runtime();
 		return 0;
 	}
 
