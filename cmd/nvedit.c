@@ -929,6 +929,82 @@ static int do_env_indirect(struct cmd_tbl *cmdtp, int flag,
 }
 #endif
 
+#if defined(CONFIG_CMD_ENV_MIGRATE)
+/* Return a list of variables that are different to the default environment. */
+static int do_env_migrate(struct cmd_tbl *cmdtp, int flag,
+			  int argc, char *const argv[])
+{
+	size_t size;
+	ulong addr;
+	int err;
+	bool quiet = false, verbose = false;
+
+	argv++;
+	argc--;
+
+	/* Handle env migrate apply */
+	if ((argc > 0) && !strcmp(argv[0], "apply")) {
+		const char *env_migrate = env_get("env_migrate");
+
+		if (!env_migrate) {
+			printf("No variable env_migrate, nothing to do\n");
+			return CMD_RET_SUCCESS;
+		}
+
+		err = env_migrate_apply(env_migrate);
+		if (err < 0)
+			return CMD_RET_FAILURE;
+
+		board_env_runtime();
+
+		return CMD_RET_SUCCESS;
+	}
+
+	while ((argc > 0) && (argv[0][0] == '-')) {
+		if (!strcmp(argv[0], "-q")) {
+			quiet = true;
+			verbose = false;
+			argv++;
+			argc--;
+		} else if (!strcmp(argv[0], "-v")) {
+			verbose = true;
+			quiet = false;
+			argv++;
+			argc--;
+		} else
+			return CMD_RET_USAGE;
+	}
+
+	if (argc > 0)
+		addr = parse_loadaddr(argv[0], NULL);
+	else
+		addr = get_loadaddr();
+	set_fileaddr(addr);
+
+	err = env_migrate_get_list((char *)addr, &size, quiet, verbose);
+	if (err) {
+		printf("Failed to determine variable names (%d)\n", err);
+		return CMD_RET_FAILURE;
+	}
+
+	env_set_fileinfo(size);
+
+	if (!quiet) {
+		printf("\nVariables to migrate (use \"env import 0x%lx\" to"
+		       " actually set variable):\n", addr);
+	}
+
+	printf("\n%s\n", (char *)addr);
+
+	/*
+	 * Remark: The result can be converted to a real environment variable
+	 * by calling env import [addr]
+	 */
+
+	return CMD_RET_SUCCESS;
+}
+#endif /* CONFIG_CMD_ENV_MIGRATE */
+
 #if defined(CONFIG_CMD_NVEDIT_INFO)
 /*
  * print_env_info - print environment information
@@ -1101,6 +1177,9 @@ static struct cmd_tbl cmd_env_sub[] = {
 #if defined(CONFIG_CMD_NVEDIT_LOAD)
 	U_BOOT_CMD_MKENT(load, 1, 0, do_env_load, "", ""),
 #endif
+#if defined(CONFIG_CMD_ENV_MIGRATE)
+	U_BOOT_CMD_MKENT(migrate, 2, 0, do_env_migrate, "", ""),
+#endif
 	U_BOOT_CMD_MKENT(print, CONFIG_SYS_MAXARGS, 1, do_env_print, "", ""),
 #if defined(CONFIG_CMD_RUN)
 	U_BOOT_CMD_MKENT(run, CONFIG_SYS_MAXARGS, 1, do_run, "", ""),
@@ -1180,6 +1259,9 @@ U_BOOT_LONGHELP(env,
 	"      \"-d\": default environment is used\n"
 	"      \"-p\": environment can be persisted\n"
 	"      \"-q\": quiet output\n"
+#endif
+#if defined(CONFIG_CMD_ENV_MIGRATE)
+	"env migrate [-v | -q] [addr] - create list of modifed variables\n"
 #endif
 	"env print [-a | name ...] - print environment\n"
 #if defined(CONFIG_CMD_NVEDIT_EFI)

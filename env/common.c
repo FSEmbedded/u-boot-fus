@@ -430,6 +430,339 @@ int env_set_default_vars(int nvars, char * const vars[], int flags)
 				flags, 0, nvars, vars);
 }
 
+#ifdef CONFIG_CMD_ENV_MIGRATE
+/* Search name in environment list, ignore "dropped" names starting with '-' */
+static char *env_lookup(const char *env, const char *name, int namelen)
+{
+	const char *var;
+	int entrylen;
+
+	for (var = env; *var; var += entrylen + 1) {
+		entrylen = strlen(var);
+
+		/* Skip entries that are already processed */
+		if (*var == '-')
+			continue;
+		if (!strncmp(var, name, namelen) && (var[namelen] == '='))
+			return (char *)var;
+	}
+
+	return NULL;
+}
+
+/* Compare two environment entry names; assumes valid entries with '=' */
+static int cmpname(const void *p1, const void *p2)
+{
+	const char *s1 = *(const char **)p1;
+	const char *s2 = *(const char **)p2;
+	int ret;
+
+	int len1 = strchr(s1, '=') - s1;
+	int len2 = strchr(s2, '=') - s2;
+
+	ret = strncmp(s1, s2, min(len1, len2));
+	if (!ret)
+		ret = len1 - len2;
+
+	return ret;
+}
+
+/* Get a list of modified environment variables */
+int env_migrate_get_list(char *addr, size_t *size, bool quiet, bool verbose)
+{
+	char *env_copy = NULL;
+	const char *def;
+	char *result = addr;
+	char *env;
+	uint added = 0, deleted = 0, changed = 0, unchanged = 0;
+	uint duplicates = 0, empties = 0;
+        char sep = '=';
+	int entrylen, namelen;
+	char *value;
+	const char **def_p;
+	uint count = 0;
+	uint i;
+
+	*size = 0;
+
+	/*
+	 * Get a copy of the current environment to work with. This is
+	 * alphabetically sorted. Entries also available in the default
+	 * environment will be dropped one by one by setting the first
+	 * character of the name to '-'. The remaining entries are those that
+	 * are newly added.
+	 */
+	if (hexport_r(&env_htab, '\0', 0, &env_copy, 0, 0, NULL) == -1)
+		return -errno;
+
+	result += sprintf(result, "env_migrate");
+
+	if (!quiet) {
+		puts("\n"
+		     "Environment changes relative to default environment\n"
+		     "---------------------------------------------------\n");
+	}
+
+	/*
+	 * The default environment is unsorted and read-only. To be able to
+	 * work with it, create an array of pointers to the individual
+	 * entries and alphabetically sort the array. Entries also available
+	 * in the current (new) environment will be dropped one by one by
+	 * setting the pointer to NULL. The remaining entries are those that
+	 * are deleted from the default environment.
+	 */
+
+	/* Pass 1: Count entries, show (and do not count) empty variables */
+	for (def = default_environment; *def; def += entrylen + 1) {
+		entrylen = strlen(def);
+		value = strchr(def, '=');
+		if (value) {
+			namelen = value - def;
+			value++;
+			if (*value) {
+				count++;
+				continue;
+			}
+		}
+		if (!quiet) {
+			if (!empties) {
+				puts("\n** Warning, empty entries"
+				     " in default environment\n"
+				     "\nIgnored empty values:\n");
+			}
+			printf("    %s\n", def);
+		}
+		empties++;
+	}
+	if (empties && !quiet)
+		printf("\n--> %u empty entries\n", empties);
+
+	/* Allocate a pointer array for all valid (=non-empty) entries */
+	def_p = (const char **)malloc(count * sizeof(char *));
+	if (!def_p) {
+		free(env_copy);
+		return -ENOMEM;
+	}
+
+	/* Pass 2: Assign pointers, show and drop duplicates, drop empties */
+	count = 0;
+	for (def = default_environment; *def; def += entrylen + 1) {
+		entrylen = strlen(def);
+		value = strchr(def, '=');
+		if (!value)
+			continue;
+		namelen = value - def;
+		value++;
+		if (!*value)
+			continue;
+
+		if (!env_lookup(def + entrylen + 1, def, namelen)) {
+			def_p[count++] = def;
+			continue;
+		}
+		if (!quiet) {
+			if (!duplicates) {
+				puts("\n** Warning, duplicate entries"
+				     " in default environment\n"
+				     "\nIgnored duplicates:\n");
+			}
+			printf("    %s\n", def);
+		}
+		duplicates++;
+	}
+	if (duplicates && !quiet)
+		printf("\n--> %u duplicate entries\n", duplicates);
+
+	/* Sort pointer array for default environment by names */
+	qsort(def_p, count, sizeof(char *), cmpname);
+
+	/* Pass 3: Find unchanged variables, drop in both lists */
+	for (i = 0; i < count; i++) {
+		def = def_p[i];
+		if (!def)
+			continue;
+
+		entrylen = strlen(def);
+		value = strchr(def, '=');
+		namelen = value - def;
+		value++;
+		env = env_lookup(env_copy, def, namelen);
+		if (!env || strcmp(env + namelen + 1, value))
+			continue;
+
+		if (verbose) {
+			if (!unchanged)
+				puts("\nUnchanged variables:\n");
+			printf("    %s\n", def);
+		}
+		unchanged++;
+		*env = '-';
+		def_p[i] = NULL;
+	}
+
+	/* Pass 4: Find changed variables, drop in both lists */
+	for (i = 0; i < count; i++) {
+		def = def_p[i];
+		if (!def)
+			continue;
+
+		entrylen = strlen(def);
+		namelen = strchr(def, '=') - def;
+		env = env_lookup(env_copy, def, namelen);
+		if (!env)
+			continue;
+
+		/* Only non-equal values are left, no need to compare */
+		if (!quiet) {
+			if (!changed)
+				puts("\nChanged variables:\n");
+			printf("    %s\n   -> %s\n", def, env);
+		}
+		changed++;
+
+		/* Add name to list of variables to migrate */
+		result += sprintf(result, "%c%.*s", sep, namelen, def);
+		sep = ' ';
+		*env = '-';
+		def_p[i] = NULL;
+	}
+
+	/* Pass 5: All remaining default entries are deleted variables */
+	for (i = 0; i < count; i++) {
+		def = def_p[i];
+		if (!def)
+			continue;
+
+		/* Only deleted values are left */
+		if (!quiet) {
+			if (!deleted)
+				puts("\nDeleted variables:\n");
+			printf("    %s\n", def);
+		}
+		deleted++;
+
+		/* Add name to list of variables to migrate */
+		namelen = strchr(def, '=') - def;
+		result += sprintf(result, "%c%.*s", sep, namelen, def);
+		sep = ' ';
+		def_p[i] = NULL;
+	}
+
+	/* Pass 6: All remaining env_copy entries are added variables */
+	for (env = env_copy; *env; env += entrylen + 1) {
+		entrylen = strlen(env);
+		if (*env == '-')
+			continue;	/* Entry already handled */
+
+		if (!quiet) {
+			if (!added)
+				puts("\nAdded variables:\n");
+			printf("    %s\n", env);
+		}
+		added++;
+
+		/* Add name to list of variables to migrate */
+		namelen = strchr(env, '=') - env;
+		result += sprintf(result, "%c%.*s", sep, namelen, env);
+		sep = ' ';
+		*env = '-';
+	}
+
+	if (!quiet) {
+		printf("\n--> %u variables (%u added, %u deleted, %u changed,"
+		       " %u unchanged)\n", added + deleted + changed + unchanged,
+		       added, deleted, changed, unchanged);
+	}
+
+	*result++ = '\n';
+	*result++ = '\0';
+	*size = result - addr;
+
+	free(def_p);
+	free(env_copy);
+
+	return 0;
+}
+
+int env_migrate_apply(const char *env_migrate)
+{
+	char *env_copy = NULL;
+	uint nvars = 0;
+	char **vars;
+	char *env_migrate_copy;
+	const char *q;
+	char *p;
+	ssize_t size;
+	int err = 0;
+
+	puts("*** Migrating environment\n"
+	     "Step 1: Export current environment\n");
+	/*
+	 * Get a copy of the current environment. After setting the default
+	 * environment, these variables will be imported into the new
+	 * environment.
+	 */
+	size = hexport_r(&env_htab, '\0', 0, &env_copy, 0, 0, NULL);
+	if (size == -1)
+		return -errno;
+
+	/* Prepare vars list. Step 1: Count entries in env_migrate */
+	q = env_migrate;
+	while (*q) {
+		/* Skip whitespace */
+		if (*q == ' ') {
+			q++;
+			continue;
+		}
+		nvars++;
+		q = strchr(q, ' ');
+		if (!q)
+			break;
+	}
+
+	/* Step 2: Allocate an array of this size */
+	vars = (char **)malloc(nvars * sizeof(char *));
+	if (!vars) {
+		free(env_copy);
+		return -ENOMEM;
+	}
+
+	/* Step 3: Assign an argv pointer to each name and finalize with \0 */
+	env_migrate_copy = strdup(env_migrate);
+	nvars = 0;
+	p = env_migrate_copy;
+	while (*p) {
+		/* Skip whitespace */
+		if (*p == ' ') {
+			p++;
+			continue;
+		}
+		vars[nvars++] = p;
+		p = strchr(p, ' ');
+		if (!p)
+			break;
+		*p++ = '\0';
+	}
+
+	puts("Step 2: Use new default environment\n");
+	env_set_default(NULL, H_FORCE);
+	puts("Step 3: Import back variables listed in env_migrate\n");
+	if (himport_r(&env_htab, env_copy, size, '\0', 0, 0, nvars, vars)) {
+		puts("Environment migration complete\n");
+	} else {
+		err = -errno;
+		printf("*** Warning: Environment migration failed (%d),"
+		       " environment may be incomplete\n", err);
+	}
+
+	free(env_migrate_copy);
+	free(vars);
+	free(env_copy);
+
+	return err;
+}
+#endif /* CONFIG_CMD_ENV_MIGRATE */
+
 /*
  * Check if CRC is valid and (if yes) import the environment.
  * Note that "buf" may or may not be aligned.

@@ -294,6 +294,38 @@ int env_erase(void);
 int env_select(const char *name);
 
 /**
+ * env_migrate_get_list() - Get list of modified variables
+ *
+ * Create environment variable env_migrate at addr that holds a list with all
+ * variable names that are different to the default_environment. This includes
+ * names of variables that are changed, deleted or added, but not the names of
+ * variables that are unchanged.
+ *
+ * @addr: Buffer where the result should be stored
+ * @size: Pointer where the size of the result will be returned
+ *
+ * Return: 0 if OK, -ve on error
+ */
+int env_migrate_get_list(char *addr, size_t *size, bool quiet, bool verbose);
+
+/**
+ * env_migrate_apply() - Migrate environment according to variable list
+ *
+ * Migrate environment variables according to list given in @env_migrate.
+ * This is similar to:
+ *
+ *   env export -b $loadaddr
+ *   env default -f -a
+ *   env import -d -b $loadaddr $env_migrate
+ *
+ * @env_migrate: List of variable names that should be migrated. Typically the
+ *               result of env_migrate_get_list().
+ *
+ * Return: 0 if OK, -ve on error
+ */
+int env_migrate_apply(const char *env_migrate);
+
+/**
  * env_import() - Import from a binary representation into hash table
  *
  * This imports the environment from a buffer. The format for each variable is

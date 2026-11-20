@@ -672,6 +672,12 @@ config CMD_ERASEENV
 	  Erase environment variables from the compiled-in persistent
 	  storage.
 
+config CMD_ENV_MIGRATE
+	bool "env migrate"
+	help
+	  List modified variables to automate migration to newer U-Boot
+	  versions.
+
 config CMD_ENV_EXISTS
 	bool "env exists"
 	default y
