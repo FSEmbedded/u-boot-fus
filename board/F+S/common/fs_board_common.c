@@ -650,6 +650,12 @@ void fs_board_late_init_common(const char *serial_name)
 	fs_test_ram(dram_result);
 #endif
 
+#ifdef CONFIG_CMD_ENV_MIGRATE
+	env_migrate = env_get("env_migrate");
+	if (env_migrate)
+		env_migrate_apply(env_migrate);
+#endif
+
 	board_env_runtime();
 }
 #endif /* CONFIG_BOARD_LATE_INIT */
