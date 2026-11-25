@@ -146,7 +146,7 @@
 
 #define CONFIG_BOOTCOMMAND "run select_boot_mode"
 
-#define SECURE_PARTITIONS	"UBoot", "Kernel", "FDT", "Images"
+#define SECURE_PARTITIONS	"UBoot", "UBootRed", "UBoot_A", "UBoot_B", "Kernel", "Kernel_A", "Kernel_B", "FDT", "FDT_A", "FDT_B", "Images"
 
 /************************************************************************
  * Environment
