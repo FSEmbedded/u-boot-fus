@@ -42,8 +42,8 @@
 		have-mipi-csi;
 		have-lvds;
 
-		OSM93-FERT1.110 {
-            board-rev = <110>;
-        };
+		OSM93-FERT27.110 {
+			board-rev = <110>;
+        	};
 	};
 };
